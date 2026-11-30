@@ -1,0 +1,34 @@
+# ===== Chip 3: depurador de CO2 de la base =====
+alias SensorBase d0   # el mismo Gas Sensor del chip 2
+alias VentBase d1     # Active Vent dentro de la base
+alias FiltroBase d2   # Filtración con filtro CO2
+alias AnaCO2 d3       # el mismo Pipe Analyzer CO2 del chip 1
+
+define CO2ON 1.0      # kPa CO2: empezar a limpiar
+define CO2OFF 0.3     # kPa CO2: parar
+define PMINBASE 90    # no bajar la sala de aquí
+define PTUBO 300      # kPa máx. tubería del depurador
+define PMAXCO2 3000   # igual que en el chip 1
+
+s VentBase Mode 1
+s VentBase PressureExternal PMINBASE
+s VentBase PressureInternal PTUBO
+
+inicio:
+yield
+l r0 SensorBase Pressure
+l r1 SensorBase RatioCarbonDioxide
+mul r1 r0 r1
+# Histéresis
+l r2 VentBase On
+sgt r3 r1 CO2ON
+select r2 r3 1 r2
+slt r3 r1 CO2OFF
+select r2 r3 0 r2
+# ¿Sitio en la línea de CO2?
+l r3 AnaCO2 Pressure
+slt r3 r3 PMAXCO2
+and r2 r2 r3
+s VentBase On r2
+s FiltroBase On r3
+j inicio

@@ -1,0 +1,162 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Red de gases Marte</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: technical plumbing schematic for a game base
+   IDEA an engineer's P&ID sheet for a Mars outpost, pipes coloured by gas
+   PICTURE the full pipe network, exterior to rooms, with chip pins tagged on each device
+   COLOUR white ground, near-black ink, rust Mars field; gas colours O2 blue, N2 slate, CO2 green, air cyan
+   TYPE Barlow Semi Condensed 700 + Barlow
+   LAYOUT title and one-line finding across the top, diagram full width beneath, then pin tables in three columns (stacked on phone) */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#121416);--ink:light-dark(#16181b,#e9ebee);--mute:light-dark(#5d636b,#a3a9b1);--line:light-dark(#d9dce0,#2c3036);--panel:light-dark(#f6f7f8,#1a1d21);--mars:light-dark(#f6e3d8,#3a2219);--marsInk:light-dark(#9c3d17,#f0a27e);--mix:light-dark(#c2562b,#e07a4e);--o2:light-dark(#1f6fd1,#5aa0f2);--n2:light-dark(#6b7684,#9aa5b3);--co2:light-dark(#2e9d5b,#58c985);--air:light-dark(#0f9bb0,#4fd0e2);--roomA:light-dark(#e4f6f9,#11292e);--roomG:light-dark(#e6f5ec,#12281b);--chip:light-dark(#16181b,#e9ebee);--chipInk:light-dark(#ffffff,#121416)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Barlow,system-ui,sans-serif;overflow-x:clip;margin:0}
+.band{padding-block:clamp(24px,3.5vw,48px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font:700 clamp(32px,4.4vw,48px)/1.05 "Barlow Semi Condensed",Barlow,sans-serif;letter-spacing:-.02em;margin:0 0 10px}
+h2{font:700 22px/1.2 "Barlow Semi Condensed",Barlow,sans-serif;margin:0 0 10px}
+.lede{font-size:17px;max-width:68ch;margin:0 0 18px;color:var(--ink)}
+.keys{display:flex;flex-wrap:wrap;gap:8px 18px;font-size:14px;color:var(--mute);margin-bottom:14px}
+.keys span{display:inline-flex;align-items:center;gap:7px;white-space:nowrap}
+.keys i{display:inline-block;width:26px;height:5px;border-radius:3px}
+.keys b{display:inline-block;background:var(--chip);color:var(--chipInk);font:600 12px/1 Barlow;padding:4px 6px;border-radius:4px}
+.scroll{overflow-x:auto;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+.scroll svg{display:block;min-width:1080px;width:100%;height:auto}
+svg text{font-family:Barlow,sans-serif;font-size:14px;fill:var(--ink);paint-order:stroke;stroke:var(--bg);stroke-width:4px;stroke-linejoin:round}
+svg .zone{font:700 15px "Barlow Semi Condensed",Barlow,sans-serif}
+svg .sm{font-size:13px;fill:var(--mute)}
+svg .bt{font:600 12px Barlow;fill:var(--chipInk);stroke:none}
+.cols{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:20px;margin-top:22px}
+@media(max-width:1200px){.cols{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px 18px}
+table{border-collapse:collapse;width:100%;font-size:15px}
+td{padding:6px 0;border-top:1px solid var(--line);vertical-align:top}
+td:first-child{width:4.2em;font-weight:600;white-space:nowrap}
+ul{margin:0;padding-left:18px}
+li{margin-bottom:6px}
+.note{font-size:14px;color:var(--mute);margin-top:14px}
+@media(max-width:900px){.cols{grid-template-columns:minmax(0,1fr)}}
+</style>
+
+<div class="band"><div class="wrap">
+<h1>Red de gases de la base</h1>
+<p class="lede">El aire de Marte se separa en O2, N2 y CO2. El O2 y el N2 se mezclan para hacer aire para la zona de trabajo, y el CO2 va al invernadero. El CO2 que respiras en la base se filtra y vuelve al tanque de CO2. La tubería de entrada tiene un tope de 500 kPa y una válvula de alivio a 800 kPa.</p>
+<div class="keys">
+<span><i style="background:var(--mix)"></i>Atmósfera / resto</span>
+<span><i style="background:var(--o2)"></i>Oxígeno</span>
+<span><i style="background:var(--n2)"></i>Nitrógeno</span>
+<span><i style="background:var(--co2)"></i>CO2</span>
+<span><i style="background:var(--air)"></i>Aire</span>
+<span><b>C1·d0</b> pin del chip</span>
+<span>Analyzer = Pipe Analyzer (lee la presión del tanque)</span>
+</div>
+<div class="scroll"><svg id="d" viewBox="0 0 1200 770" role="img" aria-label="Diagrama de tuberías de la base"></svg></div>
+
+<div class="cols">
+<div class="card"><h2>Chip 1 · captación</h2><table>
+<tr><td>d0</td><td>Gas Sensor exterior</td></tr>
+<tr><td>d1</td><td>Active Vent de captación</td></tr>
+<tr><td>d2</td><td>Pipe Analyzer línea O2</td></tr>
+<tr><td>d3</td><td>Pipe Analyzer línea CO2</td></tr>
+<tr><td>d4</td><td>Pipe Analyzer línea N2</td></tr>
+<tr><td>nombre</td><td>Las 3 filtraciones de captación, etiquetadas <b>Captacion</b> (sin pin)</td></tr>
+</table></div>
+<div class="card"><h2>Chip 3 · depurador CO2</h2><table>
+<tr><td>d0</td><td>Gas Sensor zona de trabajo (el mismo del chip 2)</td></tr>
+<tr><td>d1</td><td>Active Vent dentro de la base</td></tr>
+<tr><td>d2</td><td>Filtración de la base (filtro CO2)</td></tr>
+<tr><td>d3</td><td>Pipe Analyzer línea CO2 (el mismo del chip 1)</td></tr>
+</table></div>
+<div class="card"><h2>Chip 2 · reparto</h2><table>
+<tr><td>d0</td><td>Gas Sensor invernadero</td></tr>
+<tr><td>d1</td><td>Gas Sensor zona de trabajo</td></tr>
+<tr><td>d2</td><td>Digital Valve CO2</td></tr>
+<tr><td>d3</td><td>Digital Valve aire</td></tr>
+<tr><td>d4</td><td>Pipe Analyzer línea de aire</td></tr>
+<tr><td>d5</td><td>Gas Mixer</td></tr>
+</table></div>
+<div class="card"><h2>Ajustes a mano</h2><ul>
+<li>Back Pressure Regulator: <b>800 kPa</b> (alivio de la entrada).</li>
+<li>Reguladores antes del mezclador: <b>los dos iguales</b>, p. ej. 1000 kPa.</li>
+<li>Gas Mixer: <b>~25 % O2 / 75 % N2</b>. Compruébalo con el sensor de la base.</li>
+<li>Reguladores hacia las salas: <b>~200 kPa</b>.</li>
+<li>Los tanques no tienen datos: el <b>Pipe Analyzer</b> de cada línea va entre la T del tanque y el regulador, nunca después del regulador.</li>
+<li>Los tanques tienen <b>un solo puerto</b>: van en T sobre la línea. El regulador va siempre <b>después</b> de la T.</li>
+<li>Tanques de 60 MPa: O2, N2 y aire hasta <b>40000 kPa</b>; CO2 hasta <b>3000 kPa</b> para que no se condense.</li>
+</ul></div>
+</div>
+<p class="note">Los valores de presión son orientativos. Ajústalos según lo que veas en el juego.</p>
+</div></div>
+
+<script>
+{
+const s=document.getElementById('d');
+const C=v=>`var(--${v})`;
+const pipe=(pts,g)=>`<polyline points="${pts.map(p=>p.join(',')).join(' ')}" fill="none" stroke="${C(g)}" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>`;
+const badge=(x,y,t)=>{const w=t.length*7+12;return `<rect x="${x-w/2}" y="${y-10}" width="${w}" height="20" rx="4" fill="var(--chip)"/><text class="bt" x="${x}" y="${y+4}" text-anchor="middle">${t}</text>`};
+const lab=(x,y,t,cls='',a='middle')=>`<text class="${cls}" x="${x}" y="${y}" text-anchor="${a}">${t}</text>`;
+const tank=(x,y,g,name,b)=>`<rect x="${x-32}" y="${y-55}" width="64" height="110" rx="26" fill="var(--bg)" stroke="${C(g)}" stroke-width="4"/><rect x="${x-24}" y="${y-5}" width="48" height="52" rx="18" fill="${C(g)}" opacity=".28"/>`+lab(x,y+78,name)+(b?badge(x,y+100,b):'');
+const filt=(x,y,g,f)=>`<rect x="${x-55}" y="${y-32}" width="110" height="64" rx="8" fill="var(--panel)" stroke="var(--ink)" stroke-width="2"/><polyline points="${[-30,-18,-6,6,18,30].map((d,i)=>`${x+d},${y+(i%2?12:-12)+6}`).join(' ')}" fill="none" stroke="${C(g)}" stroke-width="3"/>`+lab(x,y-9,'Filtración')+lab(x,y+8+40-36,'')+lab(x+70,y-38,f,'sm','start');
+const vent=(x,y,act)=>{let b='';for(let i=0;i<4;i++){b+=`<path d="M${x} ${y} q 10 -4 14 -16" fill="none" stroke="var(--ink)" stroke-width="3" transform="rotate(${i*90} ${x} ${y})"/>`}return `<circle cx="${x}" cy="${y}" r="24" fill="var(--panel)" stroke="var(--ink)" stroke-width="${act?3:2}" ${act?'':'stroke-dasharray="5 4"'}/>`+b};
+const bow=(x,y,g)=>`<polygon points="${x-16},${y-12} ${x+16},${y+12} ${x+16},${y-12} ${x-16},${y+12}" fill="var(--bg)" stroke="${C(g)}" stroke-width="3" stroke-linejoin="round"/>`;
+const reg=(x,y,g,t,a)=>bow(x,y,g)+`<path d="M${x} ${y} v-12 m-8 0 h16" stroke="var(--ink)" stroke-width="2"/>`+lab(x,y-22,t,'sm',a||'middle');
+const valve=(x,y,g,b)=>bow(x,y,g)+`<path d="M${x} ${y} v-14" stroke="var(--ink)" stroke-width="2"/><rect x="${x-9}" y="${y-30}" width="18" height="16" rx="2" fill="var(--ink)"/>`+badge(x,y-44,b)+lab(x,y+32,'Digital Valve','sm');
+const sensor=(x,y,b,t)=>`<rect x="${x-17}" y="${y-17}" width="34" height="34" rx="6" fill="var(--panel)" stroke="var(--ink)" stroke-width="2"/><path d="M${x-9} ${y+3} q4 -10 9 0 t9 0" fill="none" stroke="var(--ink)" stroke-width="2"/>`+lab(x,y+36,t,'sm')+badge(x,y+56,b);
+const tankT=(x,y,ly,g,name,b,side)=>{const w=b.length*7+12,L=side=='L',tx=L?x-40:x+40;return `<path d="M${x} ${y+45} V${ly}" stroke="${C(g)}" stroke-width="7"/><circle cx="${x}" cy="${ly}" r="7" fill="${C(g)}"/><rect x="${x-28}" y="${y-45}" width="56" height="90" rx="22" fill="var(--bg)" stroke="${C(g)}" stroke-width="4"/><rect x="${x-20}" y="${y-2}" width="40" height="38" rx="14" fill="${C(g)}" opacity=".28"/>`+lab(tx,y-6,name,'',L?'end':'start')+(b?badge(L?tx-w/2:tx+w/2,y+18,b):'')};
+const ana=(x,y,b)=>`<circle cx="${x}" cy="${y}" r="13" fill="var(--panel)" stroke="var(--ink)" stroke-width="2"/><path d="M${x} ${y} l7 -7" stroke="var(--ink)" stroke-width="2" stroke-linecap="round"/><circle cx="${x}" cy="${y}" r="2.5" fill="var(--ink)"/>`+lab(x,y+30,'Analyzer','sm')+badge(x,y+50,b);
+let o='';
+// zonas
+o+=`<rect x="0" y="0" width="225" height="770" fill="var(--mars)"/>`+lab(16,30,'Exterior · Marte','zone','start').replace('<text','<text fill="var(--marsInk)" style="fill:var(--marsInk)"');
+o+=lab(300,30,'Captación y filtrado','zone','start')+lab(522,30,'Tanques','zone','start')+lab(640,30,'Mezcla y reparto','zone','start');
+o+=`<rect x="1035" y="150" width="155" height="312" rx="10" fill="var(--roomA)" stroke="var(--air)" stroke-width="2"/>`+lab(1112,176,'Zona de trabajo','zone');
+o+=`<rect x="1035" y="474" width="155" height="214" rx="10" fill="var(--roomG)" stroke="var(--co2)" stroke-width="2"/>`+lab(1112,676,'Invernadero','zone');
+// tuberías
+o+=pipe([[134,190],[305,190]],'mix');
+o+=pipe([[255,190],[255,330],[206,330]],'mix')+pipe([[174,330],[134,330]],'mix');
+o+=pipe([[360,222],[360,328]],'mix')+pipe([[360,392],[360,498]],'mix')+pipe([[360,562],[360,640],[134,640]],'mix');
+o+=pipe([[415,190],[760,190],[760,249]],'o2')+pipe([[415,360],[760,360],[760,301]],'n2');
+o+=pipe([[786,275],[1075,275]],'air');
+o+=pipe([[415,530],[1075,530]],'co2');
+// depurador de CO2 de la base
+o+=pipe([[1126,330],[960,330],[960,408]],'air');
+o+=pipe([[905,440],[640,440],[640,530]],'co2')+`<circle cx="640" cy="530" r="7" fill="var(--co2)"/>`;
+o+=pipe([[1015,440],[1051,440]],'air');
+// equipos exterior
+o+=sensor(110,82,'C1·d0','Gas Sensor');
+o+=vent(110,190,1)+lab(110,236,'Active Vent','sm')+lab(110,252,'aspira, 500 kPa','sm')+badge(110,274,'C1·d1');
+o+=reg(190,330,'mix','')+lab(190,362,'Back Pressure','sm')+lab(190,378,'Reg. 800 kPa','sm');
+o+=vent(110,330,0)+lab(110,404,'Vent pasivo','sm')+lab(110,420,'(alivio)','sm');
+o+=vent(110,640,0)+lab(110,684,'Vent pasivo','sm')+lab(110,700,'(resto fuera)','sm');
+// filtraciones
+o+=filt(360,190,'o2','filtro O2')+filt(360,360,'n2','filtro N2')+filt(360,530,'co2','filtro CO2');
+o+=lab(300,66,'Waste = gas filtrado →','sm','start');
+o+=lab(350,284,'resto ↓','sm','end')+badge(300,600,'C1 · "Captacion"');
+// tanques
+o+=tankT(560,100,190,'o2','Tanque O2','','L')+tankT(560,272,360,'n2','Tanque N2','','L')+tankT(560,442,530,'co2','Tanque CO2','','L');
+// mezcla
+o+=reg(660,190,'o2','Regulador')+reg(660,360,'n2','Regulador');
+o+=`<circle cx="760" cy="275" r="26" fill="var(--panel)" stroke="var(--air)" stroke-width="4"/><path d="M748 263 l24 24 M772 263 l-24 24" stroke="var(--ink)" stroke-width="2"/>`;
+o+=lab(724,268,'Gas Mixer','sm','end')+lab(724,284,'25/75','sm','end')+badge(700,306,'C2·d5');
+o+=tankT(870,190,275,'air','Tanque aire','','R');
+o+=reg(950,275,'air','200 kPa')+valve(1000,275,'air','C2·d3');
+o+=reg(700,530,'co2','Reg. 200 kPa')+valve(850,530,'co2','C2·d2');
+// salas
+o+=vent(1075,275,0)+lab(1075,318,'Vent pasivo','sm')+sensor(1140,226,'C2·d1  C3·d0','Sensor');
+o+=vent(1150,330,1)+lab(1150,372,'Active Vent','sm')+badge(1150,392,'C3·d1');
+o+=filt(960,440,'co2','')+lab(948,398,'filtro CO2 (base)','sm','end')+badge(960,492,'C3·d2');
+o+=vent(1075,440,0)+lab(1104,445,'Retorno','sm','start');
+o+=lab(770,430,'CO2 de la base → línea CO2','sm');
+o+=vent(1075,530,0)+lab(1075,573,'Vent pasivo','sm')+sensor(1150,580,'C2·d0','Sensor');
+// chips
+const chip=(x,t,u)=>{let p='';for(let i=0;i<6;i++){p+=`<rect x="${x+18+i*24}" y="712" width="8" height="8" fill="var(--ink)"/>`}return `<rect x="${x}" y="720" width="170" height="40" rx="6" fill="var(--chip)"/>`+p+`<text class="bt" x="${x+85}" y="738" text-anchor="middle" style="font-size:14px">${t}</text><text class="bt" x="${x+85}" y="753" text-anchor="middle">${u}</text>`};
+o+=chip(260,'Chip 1','captación')+chip(540,'Chip 3','depurador CO2')+chip(820,'Chip 2','reparto');
+o+=ana(615,190,'C1·d2')+ana(615,360,'C1·d4')+ana(600,530,'C1·d3  C3·d3')+ana(910,275,'C2·d4');
+s.innerHTML=o;
+}
+</script>
+
+</body></html>

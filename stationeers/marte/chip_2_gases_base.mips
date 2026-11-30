@@ -1,0 +1,45 @@
+# ===== Chip 2: reparto de CO2 y aire =====
+alias SensorInv d0    # Gas Sensor invernadero
+alias SensorBase d1   # Gas Sensor zona de trabajo
+alias ValvCO2 d2      # Digital Valve hacia invernadero
+alias ValvAire d3     # Digital Valve hacia la base
+alias AnaAire d4      # Pipe Analyzer línea de aire
+alias Mezclador d5    # Gas Mixer
+
+define CO2MIN 5       # kPa parciales CO2 invernadero
+define CO2MAX 10
+define PMAXINV 100    # kPa totales invernadero
+define PBASEMIN 90    # kPa totales base
+define PBASEMAX 101
+define PMAXAIRE 40000 # kPa línea de aire "llena"
+
+inicio:
+yield
+# --- Invernadero: CO2 ---
+l r0 SensorInv Pressure
+l r1 SensorInv RatioCarbonDioxide
+mul r1 r0 r1
+l r2 ValvCO2 On
+slt r3 r1 CO2MIN
+select r2 r3 1 r2
+sgt r3 r1 CO2MAX
+select r2 r3 0 r2
+sgt r3 r0 PMAXINV
+select r2 r3 0 r2
+s ValvCO2 On r2
+
+# --- Base: aire según presión total ---
+l r0 SensorBase Pressure
+l r2 ValvAire On
+slt r3 r0 PBASEMIN
+select r2 r3 1 r2
+sgt r3 r0 PBASEMAX
+select r2 r3 0 r2
+s ValvAire On r2
+
+# --- Mezclador: parar si el aire está lleno ---
+l r0 AnaAire Pressure
+slt r0 r0 PMAXAIRE
+s Mezclador On r0
+j inicio
+

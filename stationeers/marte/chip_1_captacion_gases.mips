@@ -1,0 +1,43 @@
+
+# ===== Chip 1: captación atmosférica =====
+alias SensorExt d0    # Gas Sensor exterior
+alias Vent d1         # Active Vent de captación
+alias AnaO2 d2        # Pipe Analyzer línea O2
+alias AnaCO2 d3       # Pipe Analyzer línea CO2
+alias AnaN2 d4        # Pipe Analyzer línea N2
+
+define TMIN 288.15    # 15 °C
+define TMAX 298.15    # 25 °C
+define PMAXO2 40000   # kPa
+define PMAXN2 40000
+define PMAXCO2 3000   # bajo para que no condense
+define PVENT 500      # kPa máx. en la tubería de entrada
+define Filtros HASH("StructureFiltration")
+define NomFiltros HASH("Captacion")
+
+s Vent Mode 1
+s Vent PressureExternal 0
+s Vent PressureInternal PVENT
+
+inicio:
+yield
+# ¿Hay sitio en las tres líneas?
+l r0 AnaO2 Pressure
+slt r0 r0 PMAXO2
+l r1 AnaCO2 Pressure
+slt r1 r1 PMAXCO2
+and r0 r0 r1
+l r1 AnaN2 Pressure
+slt r1 r1 PMAXN2
+and r0 r0 r1
+# Filtros: siempre que haya sitio (vacían la entrada)
+sbn Filtros NomFiltros On r0
+# Vent: además, temperatura en rango
+l r1 SensorExt Temperature
+sge r2 r1 TMIN
+and r0 r0 r2
+sle r2 r1 TMAX
+and r0 r0 r2
+s Vent On r0
+j inicio
+
