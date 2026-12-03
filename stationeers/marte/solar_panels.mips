@@ -1,31 +1,31 @@
-# ===== Seguimiento solar - Stationeers =====
-# d0 = Daylight Sensor (ponlo en el IC Housing)
-alias Sensor d0
 
-# Diferencia de orientación entre los paneles (90°) y el sensor (0°)
-define OFFSET 90
+# Seguimiento solar - Stationeers
+# Rumbos de brújula: 0=N, 90=E, 180=S, 270=O
+# El Daylight Sensor debe estar EN EL SUELO
 
-# Tipo de panel (cambia el nombre si usas otro modelo):
-#   StructureSolarPanel              (normal)
-#   StructureSolarPanelDual          (doble)
-#   StructureSolarPanelReinforced    (reforzado)
-#   StructureSolarPanelDualReinforced
-define Paneles HASH("StructureSolarPanel")
+alias sensor d0
+define Panel -372173298   # PrefabHash de Solar Panel Dual (1x5)
+define SensorDir 90       # hacia dónde apunta el puerto DATA del sensor
+define PanelDir 90        # hacia dónde apunta el puerto de entrada de los paneles
+define Sentido 1          # 1 normal; -1 si la horizontal gira al revés
+define InvVert 0          # 0: vertical = 90 - v ; 1: vertical = v
 
-alias hor r0
-alias ver r1
+sub r2 PanelDir SensorDir # desfase entre sensor y paneles
 
-inicio:
+loop:
 yield
 # --- Horizontal ---
-l hor Sensor Horizontal
-add hor hor OFFSET
-mod hor hor 360          # mantenerlo entre 0 y 360
-sb Paneles Horizontal hor
+l r0 sensor Horizontal
+mul r0 r0 Sentido
+add r0 r0 r2
+mod r0 r0 360             # deja el ángulo entre 0 y 360
+sb Panel Horizontal r0
 
 # --- Vertical ---
-l ver Sensor Vertical
-sub ver 90 ver           # convierte el ángulo del sensor al del panel
-sb Paneles Vertical ver
+l r1 sensor Vertical
+beq InvVert 1 escribeV
+sub r1 90 r1
+escribeV:
+sb Panel Vertical r1
+j loop
 
-j inicio
