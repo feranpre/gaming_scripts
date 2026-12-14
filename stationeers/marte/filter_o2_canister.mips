@@ -1,0 +1,28 @@
+# Este script usa un chip en un filtro
+# para llenar un canister de un gas (O2 normalmente)
+# a una presión dada.
+#
+# Recuerda:
+# El gas tank en el que guardas el canister debe estar en d0
+#
+define MAX_PRESS 8000 # 8000 kPa
+alias FILTER db
+alias GAS d0
+
+alias press_in r0
+
+start:
+yield
+
+l press_in GAS Pressure
+
+
+blt press_in MAX_PRESS on
+s FILTER Mode 0
+j start
+
+on:
+s FILTER Mode 1
+
+j start
+
