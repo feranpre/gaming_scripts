@@ -15,13 +15,15 @@ Los planos se guardan en el navegador. Exporta a archivo lo que no quieras perde
 - Una **pared, ventana o puerta** va en una cara: línea. Pulsa cerca de un borde para usar esa cara, o en el centro para usar suelo o techo (fondo o frente en el corte).
 - En planta, el suelo se ve como fondo (liso si es frame, rayado si es pared) y el techo como marca en la esquina (rellena o hueca). Una puerta es un hueco con dos hojas.
 - Las vistas están enlazadas: al editar en una, la otra pasa por ese punto, con el mismo zoom.
-- Las máquinas ocupan su medida real en la rejilla de 0,5 m. Las marcadas como `aprox` en `datos.js` son estimaciones.
+- Las máquinas ocupan su medida real en la rejilla de 0,5 m.
 
 ## Cables y tuberías
 
 Elige el tipo y arrastra: traza una L por la rejilla de 0,5 m. Si empiezas o terminas sobre una línea del mismo tipo, se engancha a su altura. Los tramos verticales se trazan en el corte. Dos líneas paralelas no se unen, y una máquina corta la línea en dos.
 
 «Pintar» colorea toda la línea conectada con uno de los 12 colores del juego.
+
+Las máquinas muestran sus conexiones: flechas grises (objetos), amarillas (gas) y azules (líquido), y puntos de corriente y datos. Al empezar o soltar una línea cerca de una conexión de su tipo, se engancha. El tipo y el sentido son los del juego; el lugar en la máquina es orientativo.
 
 ## Secciones
 
