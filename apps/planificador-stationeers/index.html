@@ -41,6 +41,9 @@ h2:not(:first-child){margin-top:20px}
 details.grp>summary{font-size:13px;font-weight:600;padding:6px 0;color:var(--mute)}
 #find{width:100%;margin:8px 0 2px}
 h3{font-size:12px;font-weight:600;color:var(--mute);margin:12px 0 4px}
+#colors{flex-basis:100%}
+.sw{width:28px;height:28px;padding:0;background:var(--c)}
+.sw[aria-pressed=true]{background:var(--c);outline:3px solid var(--hot);outline-offset:1px}
 .piece{display:flex;align-items:center;gap:8px;width:100%;text-align:left;border-color:transparent;padding:3px 6px;white-space:normal}
 .ico{width:28px;height:28px;flex:none;display:block;object-fit:contain}
 .row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
@@ -50,7 +53,8 @@ main{display:flex;flex-direction:column;min-height:0;min-width:0}
 .view{flex:1 1 0;min-height:120px;display:flex;flex-direction:column;background:var(--sheet)}
 .vbar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:6px 10px;background:var(--panel);border-bottom:1px solid var(--line)}
 .vbar b{font-size:14px}
-.vbar .where{margin-left:auto;text-align:right;color:var(--mute);font-size:13px;font-variant-numeric:tabular-nums}
+.view{position:relative}
+.where{position:absolute;right:8px;bottom:8px;max-width:calc(100% - 16px);padding:3px 8px;border-radius:6px;background:var(--panel);border:1px solid var(--line);pointer-events:none;font-size:13px;font-variant-numeric:tabular-nums}
 .seg{display:inline-flex}
 .seg button{border-radius:0;margin-left:-1px;padding:3px 9px}
 .seg button:first-child{border-radius:6px 0 0 6px}.seg button:last-child{border-radius:0 6px 6px 0}
@@ -80,7 +84,6 @@ summary{cursor:pointer}
  .seg{flex-wrap:wrap}
  html,body{height:auto}
  body{display:block}.grip{display:none}main{height:86vh}aside{overflow:visible}
- .vbar .where{margin-left:0}
 }
 </style>
 </head>
@@ -98,6 +101,7 @@ summary{cursor:pointer}
   <button id="bExport">Exportar plano</button>
   <button id="bRight" title="Mostrar u ocultar la barra derecha (])">Detalles</button>
   <input type="file" id="fImport" accept=".json,application/json" multiple hidden>
+  <div id="colors" class="row" role="group" aria-label="Color de pintura" hidden></div>
 </header>
 
 <aside id="left">
@@ -116,7 +120,7 @@ summary{cursor:pointer}
     <div class="vbar"><b>Planta</b>
       <button id="lvDown" aria-label="Bajar una planta" title="AvPág">−</button><span class="num" id="lv"></span><button id="lvUp" aria-label="Subir una planta" title="RePág">+</button>
       <span class="seg" data-depth="plan" role="group" aria-label="Cara al pulsar en el centro"></span>
-      <label><input type="checkbox" id="ceil" checked> Ver techo</label>
+      <span class="row" role="group" aria-label="Mostrar">Ver: <label><input type="checkbox" id="ceil" checked> techo</label><label><input type="checkbox" id="seeE" checked> cables</label><label><input type="checkbox" id="seeP" checked> tuberías</label></span>
       <span class="seg" role="group" aria-label="Zoom"><button id="zOut" aria-label="Alejar">−</button><button id="zFit" title="Ajustar al plano">Ajustar</button><button id="zIn" aria-label="Acercar">+</button></span>
       <label title="Al editar en una vista, la otra salta a ese punto. Comparten el zoom."><input type="checkbox" id="link" checked> Vistas enlazadas</label>
       <span class="where" id="wPlan"></span></div>
@@ -154,18 +158,23 @@ summary{cursor:pointer}
     <svg viewBox="0 0 28 28"><rect x="3" y="6" width="22" height="16" fill="none" stroke="#24828f" stroke-width="2"/><path d="M3 22H25" stroke="#24828f" stroke-width="5"/></svg><span>Máquina. El lado grueso es el frente</span>
     <svg viewBox="0 0 28 28"><path d="M2 20H26" stroke="#b4481a" stroke-width="2" stroke-dasharray="8 3 2 3"/><path d="M14 6 9 15H19Z" fill="#b4481a"/></svg><span>Línea de corte. La flecha dice hacia dónde mira</span>
   </div>
+  <div class="key" style="margin-top:8px">
+    <svg viewBox="0 0 28 28"><path d="M1 14H27" stroke="#c2410c" stroke-width="3"/></svg><span>Cable. Más grueso, más potencia</span>
+    <svg viewBox="0 0 28 28"><path d="M1 8H27" stroke="currentColor" stroke-width="8"/><path d="M1 8H27" stroke="#8a949d" stroke-width="6"/><path d="M1 21H27" stroke="currentColor" stroke-width="8"/><path d="M1 21H27" stroke="#3b82c4" stroke-width="6"/><path d="M2 21H27" stroke="#fff" stroke-width="2" stroke-dasharray="4 5"/></svg><span>Tubería de gas y de líquido. Con funda si es aislada</span>
+    <svg viewBox="0 0 28 28"><circle cx="14" cy="14" r="8" fill="#8a949d" stroke="currentColor" stroke-width="1.500"/><circle cx="14" cy="14" r="3" fill="var(--panel)"/></svg><span>La línea sube o baja</span>
+  </div>
   <h2>Materiales</h2>
   <div id="mats"></div>
   <h2>Iconos de la wiki</h2>
   <p class="note" id="icoState" aria-live="polite"></p>
   <div class="row"><button id="bIco">Descargar los que faltan</button><button id="bIcoFiles">Cargar desde archivos</button></div>
   <p class="note">Si ya los tienes descargados, pulsa «Cargar desde archivos» y selecciónalos todos, o suéltalos sobre la página. Quedan guardados en este navegador.</p>
-  <details id="icoMiss" class="note" hidden><summary>Iconos que faltan</summary>
+  <details id="icoMiss" class="note" open hidden><summary>Iconos que faltan</summary>
     <p>La wiki puede pedir una comprobación antes de servir imágenes. Abre uno de estos enlaces, espera a que cargue y vuelve a pulsar «Descargar los que faltan». Si sigue sin funcionar, guarda las imágenes con su nombre original y usa «Cargar desde archivos».</p>
     <div id="icoList"></div></details>
   <input type="file" id="fIco" accept="image/*" multiple hidden>
   <h2>Atajos</h2>
-  <p class="note">Rueda: zoom. Espacio y arrastrar, o botón central: mover la vista. Botón derecho: borrar. Mayús: usar la otra cara (techo o suelo). G: girar una sección o una máquina. [ y ]: ocultar las barras. Re Pág y Av Pág: cambiar de planta.</p>
+  <p class="note">Rueda: zoom. Espacio y arrastrar, o botón central: mover la vista. Botón derecho: borrar. Mayús: usar la otra cara (techo o suelo). G: girar una sección o una máquina. P: pintar una línea. [ y ]: ocultar las barras. Re Pág y Av Pág: cambiar de planta.</p>
 </aside>
 
 <dialog id="dDocs"><h2>Tus planos</h2><div id="docs"></div>

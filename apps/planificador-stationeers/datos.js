@@ -23,6 +23,13 @@ const ITEMS = {
   kitAirlock: {n:'Kit (Airlock)',          ico:'ItemKitAirlock.png', ing:{steel:15,copper:5,gold:5}},
   kitBlast:   {n:'Kit (Blast Door)',       ico:'ItemKitBlastDoor.png', ing:{steel:15,copper:3}},
   activeVent: {n:'Active Vent',            ico:'ItemActiveVent.png',  ing:{iron:5,gold:1,copper:5}},
+  cable:      {n:'Cable Coil',             ico:'ItemCableCoil.png',   ing:{copper:.5}},
+  cableHeavy: {n:'Cable Coil (Heavy)',     ico:'ItemCableCoilHeavy.png', ing:{gold:.5,copper:.5}},
+  cableSuper: {n:'Cable Coil (Super Heavy)', ico:'Cable_Coil_(Super_Heavy).png', ing:{electrum:.5,constantan:.5}},
+  pipe:       {n:'Kit (Pipe)',             ico:'ItemKitPipe.png',     ing:{iron:.5}},
+  pipeIns:    {n:'Kit (Insulated Pipe)',   ico:'ItemKitInsulatedPipe.png', ing:{silicon:1,steel:1}},
+  pipeLiq:    {n:'Kit (Liquid Pipe)',      ico:'ItemKitPipeLiquid.png', ing:{iron:.5}},
+  pipeLiqIns: {n:'Kit (Insulated Liquid Pipe)', ico:'ItemKitInsulatedLiquidPipe.png', ing:{silicon:1,steel:1}},
   passiveVent:{n:'Passive Vent',           ico:'ItemPassiveVent.png', ing:{iron:3}},
   apc:        {n:'Area Power Control',     ico:'ItemAreaPowerControl.png', ing:{iron:5,copper:2,solder:3}},
   kit_autolathe: {n:'Kit (Autolathe)', ico:'ItemKitAutolathe.png', ing:{copper:10,gold:2,iron:20}},
@@ -64,6 +71,7 @@ const INGOTS = {
   silicon:{n:'Silicio',ico:'ItemSiliconIngot.png',ore:'silicon'}, solder:{n:'Solder',ico:'ItemSolderIngot.png'},
   astroloy:{n:'Astroloy',ico:'ItemAstroloyIngot.png'}, electrum:{n:'Electrum',ico:'ItemElectrumIngot.png'},
   invar:{n:'Invar',ico:'ItemInvarIngot.png'}, stellite:{n:'Stellite',ico:'ItemStelliteIngot.png'},
+  constantan:{n:'Constantan',ico:'ItemConstantanIngot.png'},
 };
 const ORES = {
   iron:{n:'Mena de hierro',ico:'ItemIronOre.png'}, copper:{n:'Mena de cobre',ico:'ItemCopperOre.png'},
@@ -73,8 +81,12 @@ const ORES = {
 const COLOR = {'Producción':'#b9622a','Atmosféricos':'#24828f','Energía':'#a07a12'};
 /* dim: ancho, fondo y alto en casillas de 0,5 m (medidas de stationeers.de).
    aprox: no se ha podido consultar la medida y es una estimación.
-   layer: cell = ocupa la casilla de 2 m; face = va en una cara; dev = equipo en la rejilla de 0,5 m.
+   layer: cell = ocupa la casilla de 2 m; face = va en una cara; dev = equipo en la rejilla de 0,5 m;
+   line = cable (k e) o tubería (k g gas, l líquido). clamp: va sobre la tubería sin cortarla.
    st: lo que añade cada fase de construcción. La última fase es la pieza completa. */
+/* Pinturas del juego, en su orden. */
+const PAINTS = [['Azul','#212AA5'],['Gris','#7B7B7B'],['Verde','#3F9B39'],['Naranja','#FF662B'],['Rojo','#E70200'],['Amarillo','#FFBC1B'],
+  ['Blanco','#E7E7E7'],['Negro','#080908'],['Marrón','#633C2B'],['Caqui','#63633F'],['Rosa','#E41C99'],['Morado','#732CA7']];
 const PIECES = {
   frame_iron:  {layer:'cell',g:'Frames',n:'Frame de hierro',c:'#a8623f',d:'#6d3a21',it:'ironFrame', st:[{ironFrame:1},{ironSheet:1},{ironSheet:1}]},
   frame_steel: {layer:'cell',g:'Frames',n:'Frame de acero', c:'#6f8496',d:'#3f505e',it:'steelFrame',st:[{steelFrame:1},{steelSheet:1},{steelSheet:1}]},
@@ -91,8 +103,15 @@ const PIECES = {
   door_glass:  {layer:'face',k:'door',g:'Puertas',n:'Puerta de cristal',c:'#e0b52f',it:'kitDoor',st:[{kitDoor:1}]},
   door_roll:   {layer:'face',k:'door',g:'Puertas',n:'Persiana (Roll Cover)',c:'#c98a4a',it:'kitDoor',st:[{kitDoor:1}]},
   door_hatch:  {layer:'face',k:'door',g:'Puertas',n:'Trampilla manual', c:'#cf7a2e',it:'kitDoor',st:[{kitDoor:1}]},
-  door_airlock:{layer:'face',k:'door',g:'Puertas',n:'Puerta Airlock',   c:'#df7a1c',it:'kitAirlock',st:[{kitAirlock:1},{steelSheet:2},{plastic:2}]},
+  door_airlock:{layer:'face',k:'door',g:'Puertas',n:'Puerta Airlock',ico:'StructureAirlock.png',   c:'#df7a1c',it:'kitAirlock',st:[{kitAirlock:1},{steelSheet:2},{plastic:2}]},
   door_blast:  {layer:'face',k:'door',g:'Puertas',n:'Puerta blindada (Blast Door)',c:'#d4572a',it:'kitBlast',st:[{kitBlast:1}]},
+  cable:       {layer:'line',k:'e',g:'Cables',n:'Cable normal',      info:'hasta 5 kW',  c:'#c2410c',w:2,  it:'cable',st:[{cable:1}]},
+  cable_heavy: {layer:'line',k:'e',g:'Cables',n:'Cable pesado',      info:'hasta 100 kW',c:'#c2410c',w:3.5,it:'cableHeavy',st:[{cableHeavy:1}]},
+  cable_super: {layer:'line',k:'e',g:'Cables',n:'Cable superpesado', info:'hasta 500 kW',c:'#c2410c',w:5,  it:'cableSuper',st:[{cableSuper:1}]},
+  pipe_gas:     {layer:'line',k:'g',g:'Tuberías',n:'Tubería de gas',             c:'#8a949d',w:5,it:'pipe',st:[{pipe:1}]},
+  pipe_gas_ins: {layer:'line',k:'g',g:'Tuberías',n:'Tubería de gas aislada',     c:'#8a949d',w:5,ins:true,it:'pipeIns',st:[{pipeIns:1}]},
+  pipe_liq:     {layer:'line',k:'l',g:'Tuberías',n:'Tubería de líquido',         c:'#3b82c4',w:5,it:'pipeLiq',st:[{pipeLiq:1}]},
+  pipe_liq_ins: {layer:'line',k:'l',g:'Tuberías',n:'Tubería de líquido aislada', c:'#3b82c4',w:5,ins:true,it:'pipeLiqIns',st:[{pipeLiqIns:1}]},
   autolathe: {layer:'dev',g:'Producción',n:'Autolathe',a:'AUT',c:COLOR['Producción'],it:'kit_autolathe',dim:[3,2,2],st:[{kit_autolathe:1}]},
   eprinter: {layer:'dev',g:'Producción',n:'Electronics Printer',a:'ELE',c:COLOR['Producción'],it:'kit_eprinter',dim:[3,2,2],st:[{kit_eprinter:1}]},
   bender: {layer:'dev',g:'Producción',n:'Hydraulic Pipe Bender',a:'HPB',c:COLOR['Producción'],it:'kit_bender',dim:[3,2,2],st:[{kit_bender:1}]},
@@ -118,7 +137,7 @@ const PIECES = {
   pump: {layer:'dev',g:'Atmosféricos',n:'Volume Pump',a:'BMB',c:COLOR['Atmosféricos'],it:'kit_pump',dim:[1,1,1],aprox:true,st:[{kit_pump:1}]},
   regulator: {layer:'dev',g:'Atmosféricos',n:'Pressure Regulator',a:'REG',c:COLOR['Atmosféricos'],it:'kit_regulator',dim:[1,1,1],aprox:true,st:[{kit_regulator:1}]},
   digvalve: {layer:'dev',g:'Atmosféricos',n:'Digital Valve',a:'VAL',c:COLOR['Atmosféricos'],it:'kit_digvalve',dim:[1,1,1],aprox:true,st:[{kit_digvalve:1}]},
-  analyzer: {layer:'dev',g:'Atmosféricos',n:'Pipe Analyzer',a:'ANA',c:COLOR['Atmosféricos'],it:'kit_analyzer',dim:[1,1,1],aprox:true,st:[{kit_analyzer:1}]},
+  analyzer: {layer:'dev',clamp:true,g:'Atmosféricos',n:'Pipe Analyzer',a:'ANA',c:COLOR['Atmosféricos'],it:'kit_analyzer',dim:[1,1,1],aprox:true,st:[{kit_analyzer:1}]},
   sensor: {layer:'dev',g:'Atmosféricos',n:'Gas Sensor',a:'SEN',c:COLOR['Atmosféricos'],it:'kit_sensor',dim:[1,1,1],aprox:true,st:[{kit_sensor:1}]},
   wallcooler: {layer:'dev',g:'Atmosféricos',n:'Wall Cooler',a:'FRÍ',c:COLOR['Atmosféricos'],it:'kit_wallcooler',dim:[1,1,1],st:[{kit_wallcooler:1}]},
   wallheater: {layer:'dev',g:'Atmosféricos',n:'Wall Heater',a:'CAL',c:COLOR['Atmosféricos'],it:'kit_wallheater',dim:[1,1,1],aprox:true,st:[{kit_wallheater:1}]},
@@ -142,12 +161,16 @@ const AIRLOCK = {
 };
 /* Ruta de cada icono dentro de images/ (MediaWiki la deriva del nombre). */
 const ICON_DIR = {
+  'Cable_Coil_(Super_Heavy).png':'9/91/',
   'ItemActiveVent.png':'d/d6/',
   'ItemAreaPowerControl.png':'3/31/',
   'ItemAstroloyIngot.png':'c/cb/',
   'ItemAstroloySheets.png':'7/73/',
   'ItemBatteryCharger.png':'d/df/',
+  'ItemCableCoil.png':'1/11/',
+  'ItemCableCoilHeavy.png':'1/1d/',
   'ItemCoalOre.png':'d/d3/',
+  'ItemConstantanIngot.png':'e/e1/',
   'ItemCopperIngot.png':'5/56/',
   'ItemCopperOre.png':'9/9a/',
   'ItemElectrumIngot.png':'2/20/',
@@ -174,7 +197,11 @@ const ICON_DIR = {
   'ItemKitGasGenerator.png':'a/a2/',
   'ItemKitHydraulicPipeBender.png':'0/07/',
   'ItemKitIceCrusher.png':'9/94/',
+  'ItemKitInsulatedLiquidPipe.png':'e/eb/',
+  'ItemKitInsulatedPipe.png':'5/53/',
   'ItemKitLiquidTank.png':'8/80/',
+  'ItemKitPipe.png':'0/0f/',
+  'ItemKitPipeLiquid.png':'a/a0/',
   'ItemKitPoweredVent.png':'8/8b/',
   'ItemKitRecycler.png':'0/09/',
   'ItemKitRegulator.png':'b/b9/',
@@ -209,5 +236,6 @@ const ICON_DIR = {
   'ItemStelliteIngot.png':'a/a0/',
   'ItemWallCooler.png':'c/cf/',
   'ItemWallHeater.png':'5/5d/',
+  'StructureAirlock.png':'4/4a/',
   'StructureCompositeDoor.png':'d/d2/',
 };

@@ -17,6 +17,12 @@ Los planos se guardan en el navegador. Exporta a archivo lo que no quieras perde
 - Las vistas están enlazadas: al editar en una, la otra pasa por ese punto, con el mismo zoom.
 - Las máquinas ocupan su medida real en la rejilla de 0,5 m. Las marcadas como `aprox` en `datos.js` son estimaciones.
 
+## Cables y tuberías
+
+Elige el tipo y arrastra: traza una L por la rejilla de 0,5 m. Si empiezas o terminas sobre una línea del mismo tipo, se engancha a su altura. Los tramos verticales se trazan en el corte. Dos líneas paralelas no se unen, y una máquina corta la línea en dos.
+
+«Pintar» colorea toda la línea conectada con uno de los 12 colores del juego.
+
 ## Secciones
 
 Con «Seleccionar» marca una zona, ajusta los límites y pulsa «Guardar sección». «Colocar» la inserta en cualquier plano. Al colocarla se copia: cambiar después la sección no cambia lo ya colocado.
@@ -25,5 +31,7 @@ Con «Seleccionar» marca una zona, ajusta los límites y pulsa «Guardar secci�
 
 - `datos.js`: piezas, costes e iconos. Aquí se añaden piezas nuevas.
 - `app.js`: editor. `sw.js`: copia para usar sin conexión; sube la versión de `APP` si cambia la lista de archivos.
+
+`python empaquetar.py` genera un único HTML para abrir con doble clic, con los iconos de `iconos/` dentro. Ni la carpeta ni ese HTML se suben al repositorio.
 
 Los iconos son de la [wiki de Stationeers](https://stationeers-wiki.com) y no se incluyen. La aplicación los busca en este orden: guardados en el navegador, carpeta `iconos/` junto a `index.html`, y la wiki.
