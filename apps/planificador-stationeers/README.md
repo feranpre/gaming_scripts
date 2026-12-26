@@ -7,7 +7,7 @@ Editor de bases por plantas con un corte lateral. Las dos vistas se editan igual
 - **Como web (recomendado):** sirve esta carpeta por `https` o en `localhost` (`python -m http.server` y abre `http://localhost:8000`). En el primer uso guarda la aplicación y los iconos de la wiki, y después funciona sin conexión.
 - **Como archivo:** abre `index.html` con doble clic. El editor funciona sin conexión, pero los iconos solo se conservan si la wiki permite leerlos desde otra web o si los cargas con «Cargar desde archivos».
 
-Los planos se guardan en el navegador. Exporta a archivo lo que no quieras perder.
+Los planos se guardan solos en el navegador. El menú «Plano» crea uno nuevo, abre los anteriores y los guarda o abre como archivo (Ctrl+S y Ctrl+O). Guarda en archivo lo que no quieras perder.
 
 ## Qué se ve
 
