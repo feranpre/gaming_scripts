@@ -114,8 +114,24 @@ function lineCells(keys = Object.keys(doc.data.lines)) {
 /* Máquinas: medidas en casillas de 0,5 m según su giro, y volumen que ocupan. */
 const dimOf = it => { const [w, d, h] = PIECES[it.t].dim; return it.r % 2 ? {x: d, y: w, z: h} : {x: w, y: d, z: h}; };
 function devBox(k, it) { const p = parse(k), m = dimOf(it), o = {}; AX.forEach((a, i) => { const n = p[a] * 4 + +p.rest[i]; o[a] = [n, n + m[a]]; }); return o; }
+/* Gira en su sitio una máquina ya colocada. Cuatro giros la devuelven a la misma casilla. */
+function turnDev(k) {
+  const it = doc.data.devs[k], b = devBox(k, it), [w, d] = PIECES[it.t].dim, n = Math.floor((w - d) / 2) * (it.r % 2 ? -1 : 1);
+  const next = {...it, r: ((it.r ?? 0) + 1) % 4}, to = smallKey({x: b.x[0] + n, y: b.y[0] - n, z: b.z[0]});
+  if (clashes(to, next).some(q => q !== k)) { toast('No cabe girada: choca con otra máquina.'); return k; }
+  delete doc.data.devs[k]; doc.data.devs[to] = next; return to;
+}
+const devCells = k => { const b = devBox(k, doc.data.devs[k]); return Object.fromEntries(AX.map(a => [a, [Math.floor(b[a][0] / 4), Math.floor((b[a][1] - 1) / 4)]])); };
+/* G: gira lo que se está colocando, la selección, la máquina bajo el cursor o la próxima pieza, en ese orden. */
+function turn() {
+  if (stamp) { stamp = rotate(stamp); return draw(); }
+  const under = hover && devAt(hover), ks = sel ? sel.dev ? [sel.dev] : Object.keys(doc.data.devs).filter(k => inBox('devs', k, sel)) : under ? [under] : [];
+  if (ks.length) return edit(() => { for (const k of ks) { const to = turnDev(k); if (sel?.dev) sel = {...devCells(to), by: sel.by, dev: to}; else if (!sel) rot = doc.data.devs[to].r; } });
+  if (sel) return toast('En la selección no hay máquinas que girar.');
+  if (PIECES[piece].dim) { rot = (rot + 1) % 4; hover = null; draw(); }
+}
 /* Conexiones de una máquina colocada: casilla del borde (in), casilla de fuera (out), eje y sentido del lado. */
-const PORT = {o: ['objetos', '#8b9096'], g: ['gas', '#eab308'], l: ['líquido', '#2f7fe0'], p: ['corriente', '#d9480f'], d: ['datos', '#8b3fd1'], x: ['corriente y datos', '#d9480f']};
+const PORT = {o: ['objetos', '#8b9096'], g: ['gas', '#eab308'], l: ['líquido', '#2f7fe0'], p: ['corriente', '#d9480f'], d: ['datos', '#2f9e44'], x: ['corriente y datos', '#d9480f']};
 function portsOf(k, it) {
   const P = PIECES[it.t], b = devBox(k, it), [w, d] = P.dim;
   return (P.ports ?? '').split(' ').filter(Boolean).map(t => {
@@ -354,12 +370,15 @@ function startStamp(name, data, once = false, box = null) {
     origin: box && {b: Object.fromEntries(AX.map(a => [a, box[a][0] + b[a][0]])), w: {x: cut.x, y: cut.y, z: level}}}; sel = null;
   toast(box ? `Haz clic para colocar ${name}. G gira, Esc termina.` : `Haz clic para colocar «${name}». Su suelo irá en la planta ${level}. G gira, Esc termina.`); refresh();
 }
+/* Un clic sobre una máquina la selecciona solo a ella; al arrastrar se selecciona todo lo de la zona. */
+const selData = () => extract(sel.dev ? {...empty(), devs: {[sel.dev]: doc.data.devs[sel.dev]}} : doc.data, sel);
+function removeSel() { if (sel.dev) { delete doc.data.devs[sel.dev]; sel = null; } else removeBox(sel); }
 function copySel(move) {
   if (!sel) return;
-  const data = extract(doc.data, sel);
+  const data = selData();
   if (!extent(data)) return toast('La selección está vacía.');
-  if (move) edit(() => removeBox(sel));
-  startStamp(move ? 'lo que mueves' : 'la copia', data, move, sel);
+  const box = sel; if (move) edit(removeSel);
+  startStamp(move ? 'lo que mueves' : 'la copia', data, move, box);
 }
 
 /* ---------- Entrada ---------- */
@@ -396,7 +415,7 @@ for (const v of Object.values(views)) {
   let g0 = 1; c.addEventListener('gesturestart', e => { e.preventDefault(); g0 = 1; });
   c.addEventListener('gesturechange', e => { e.preventDefault(); const [x, y] = local(v, e); zoom(v, x, y, e.scale / g0); g0 = e.scale; sync(v); draw(); });
   c.addEventListener('pointerdown', e => {
-    const [x, y] = local(v, e); c.setPointerCapture(e.pointerId);
+    const [x, y] = local(v, e); c.setPointerCapture(e.pointerId); document.activeElement?.blur(); // que las teclas actúen sobre el plano
     if (e.pointerType === 'touch') { touches.set(e.pointerId, [x, y]); if (touches.size === 2) { cancelDrag(); pinch = null; return refresh(); } if (touches.size > 2) return; }
     if (drag) return;
     const t = target(v, x, y, e.shiftKey); hover = t;
@@ -446,6 +465,7 @@ for (const v of Object.values(views)) {
     if (drag.right && stamp && Math.hypot(drag.x - drag.x0, drag.y - drag.y0) < 4) stamp = null; // clic derecho sin arrastrar
     if (e.type === 'pointercancel') { cancelDrag(); return refresh(); }
     if (drag.mode === 'rect') for (const [L, k] of rectKeys(drag.from, drag.to)) put(L, k);
+    if (drag.mode === 'select' && Math.hypot(...local(v, e).map((n, i) => n - [drag.x, drag.y][i])) < 4) { const k = devAt(drag.from); if (k) sel = {...devCells(k), by: v.id, dev: k}; }
     if (drag.mode === 'line') {
       const keys = lineRoute(drag.a, drag.from, drag.to, drag.first), L = doc.data.lines, kind = PIECES[piece].k;
       if (!keys.length) toast('Arrastra para trazar la línea.');
@@ -475,9 +495,9 @@ addEventListener('keydown', e => {
   if ('+=-_'.includes(k)) { e.preventDefault(); zoom(v, v.cv.clientWidth / 2, v.cv.clientHeight / 2, '+='.includes(k) ? 1.2 : 1 / 1.2); sync(v); return draw(); }
   if (e.code === 'Space' && !e.target.closest('button')) { e.preventDefault(); space = true; }
   else if (k === 'escape') { if (stamp?.once) toast('Movimiento cancelado. Con Ctrl+Z recuperas las piezas.'); stamp ? stamp = null : sel = null; refresh(); }
-  else if (k === 'g' && (stamp || PIECES[piece].dim)) { if (stamp) stamp = rotate(stamp); else { rot = (rot + 1) % 4; hover = null; } draw(); }
+  else if (k === 'g') turn();
   else if (k === '[') toggleSide('l'); else if (k === ']') toggleSide('r');
-  else if ((k === 'delete' || k === 'backspace') && sel) edit(() => removeBox(sel));
+  else if ((k === 'delete' || k === 'backspace') && sel) edit(removeSel);
   else if (k === 'pageup' || k === 'pagedown') { e.preventDefault(); setLevel(level + (k === 'pageup' ? 1 : -1)); }
   else { const t = TOOLS.find(t => t[2].toLowerCase() === k); if (t) setTool(t[0]); }
 });
@@ -702,7 +722,10 @@ function render(v) {
   else if (mine && !drag && (tool === 'paint' || tool === 'rect')) { const L = LAYER_OF[PIECES[piece].layer]; ghost(L, L === 'cells' ? mine.cell : L === 'faces' ? mine.face : mine.dev, preview); }
   else if (mine && tool === 'erase') { g.strokeStyle = '#d3202c'; g.lineWidth = 2; g.strokeRect(...box(mine.u, mine.n, 2)); }
 
-  if (sel) {
+  if (sel?.dev) {
+    const it = d.devs[sel.dev], b = it && devBox(sel.dev, it);
+    if (b && inSlice(b, a)) { const y = Math.min(Y(b[a.V][0] / 4), Y(b[a.V][1] / 4)); g.strokeStyle = C.hot; g.lineWidth = 3; g.strokeRect(X(b[a.U][0] / 4) - 3, y - 3, (b[a.U][1] - b[a.U][0]) * s / 4 + 6, (b[a.V][1] - b[a.V][0]) * s / 4 + 6); }
+  } else if (sel) {
     const [p, q] = sel[a.U], [m, n] = sel[a.V], on = a.w >= sel[a.W][0] && a.w <= sel[a.W][1];
     g.strokeStyle = C.hot; g.fillStyle = C.hot + '18'; g.lineWidth = 2; g.setLineDash(on ? [] : [4, 5]);
     const R = [X(p), Math.min(Y(m), Y(n + 1)), (q - p + 1) * s, (n - m + 1) * s]; g.fillRect(...R); g.strokeRect(...R); g.setLineDash([]);
@@ -845,11 +868,13 @@ function renderMats() {
   box.append(el('p', {className: 'note', textContent: 'Costes de la wiki. En paredes y ventanas se cuenta el acabado de un solo lado, y en las máquinas solo el kit. En cables y tuberías se cuenta una unidad por casilla de 0,5 m.'}));
 }
 function renderSel() {
+  if (sel?.dev && !doc.data.devs[sel.dev]) sel = null; // borrada o deshecha
   $('selBox').hidden = !sel; if (!sel) return;
+  $('selWhat').textContent = sel.dev ? `${PIECES[doc.data.devs[sel.dev].t].n}. G la gira.` : 'Todo lo que hay en la zona.'; $('bTurn').hidden = !sel.dev && !Object.keys(doc.data.devs).some(k => inBox('devs', k, sel));
   const names = {x: 'Oeste a este (x)', y: 'Norte a sur (y)', z: 'Plantas (z)'};
   $('lims').replaceChildren(...AX.flatMap(a => [el('span', {textContent: names[a]}), ...[0, 1].map(i => {
     const n = el('input', {type: 'number', value: sel[a][i], step: 1}); n.setAttribute('aria-label', `${names[a]}, ${i ? 'hasta' : 'desde'}`);
-    n.onchange = () => { const q = Math.round(+n.value) || 0; sel[a][i] = i ? Math.max(q, sel[a][0]) : Math.min(q, sel[a][1]); refresh(); }; return n;
+    n.onchange = () => { const q = Math.round(+n.value) || 0; sel[a][i] = i ? Math.max(q, sel[a][0]) : Math.min(q, sel[a][1]); delete sel.dev; refresh(); }; return n;
   })]));
 }
 function renderBars() {
@@ -878,9 +903,9 @@ $('docName').onchange = () => { doc.name = $('docName').value.trim() || 'Sin nom
 $('bExport').onclick = () => exportDocs(doc.name, [doc]); $('bBackup').onclick = () => exportDocs('stationeers_todo', lib);
 $('bImport').onclick = () => $('fImport').click();
 $('fImport').onchange = async e => { await importFiles([...e.target.files]); e.target.value = ''; };
-$('bCopy').onclick = () => copySel(false); $('bCutSel').onclick = () => copySel(true); $('bDelSel').onclick = () => edit(() => removeBox(sel)); $('bUnsel').onclick = () => { sel = null; refresh(); };
+$('bTurn').onclick = turn; $('bCopy').onclick = () => copySel(false); $('bCutSel').onclick = () => copySel(true); $('bDelSel').onclick = () => edit(removeSel); $('bUnsel').onclick = () => { sel = null; refresh(); };
 $('bSaveSec').onclick = () => {
-  const data = extract(doc.data, sel); if (!extent(data)) return toast('La selección está vacía.');
+  const data = selData(); if (!extent(data)) return toast('La selección está vacía.');
   const name = $('secName').value.trim(); if (!name) { $('secName').focus(); return toast('Ponle un nombre a la sección.'); }
   addDoc(makeDoc('seccion', name, data)); $('secName').value = ''; flush(); renderSections(); toast(`«${name}» guardada en tus secciones.`);
 };
