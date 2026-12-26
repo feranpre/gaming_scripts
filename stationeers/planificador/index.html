@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Planificador de bases · Stationeers</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icono.svg">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#eceef0,#15181b);--panel:light-dark(#fff,#1d2125);--sheet:light-dark(#fafbfb,#181b1f);
+--ink:light-dark(#1b1f23,#e8eaec);--mute:light-dark(#59616a,#a0a8b0);--line:light-dark(#d3d7db,#343a40);
+--hot:light-dark(#b4481a,#f08a55);--hot-bg:light-dark(#fbe9e0,#3b2419);--bad:light-dark(#b3202c,#ff7b83);
+--ui:system-ui,-apple-system,"Segoe UI",sans-serif}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:14px/1.4 var(--ui);display:grid;grid-template:auto 1fr / 264px minmax(0,1fr) 272px;gap:1px}
+button,input,select{font:inherit;color:inherit}
+button{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:5px 10px;cursor:pointer;white-space:nowrap}
+button:hover:not(:disabled){border-color:var(--mute)}
+button:disabled{opacity:.45;cursor:default}
+button[aria-pressed=true]{background:var(--hot-bg);border-color:var(--hot)}
+button.quiet{border-color:transparent;background:none}
+:focus-visible{outline:2px solid var(--hot);outline-offset:1px}
+input,select{background:var(--sheet);border:1px solid var(--line);border-radius:6px;padding:4px 7px;min-width:0}
+header{grid-column:1/-1;background:var(--panel);display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 12px}
+header .sp{flex:1}
+#docName{font-weight:600;width:200px}
+.kind{color:var(--mute)}
+.kind.sec{color:var(--hot);font-weight:600}
+aside{background:var(--panel);overflow:auto;padding:12px;min-height:0}
+h2{font-size:14px;margin:0 0 8px}
+h2:not(:first-child){margin-top:20px}
+h3{font-size:12px;font-weight:600;color:var(--mute);margin:12px 0 4px}
+.piece{display:flex;align-items:center;gap:8px;width:100%;text-align:left;border-color:transparent;padding:3px 6px;white-space:normal}
+.ico{width:28px;height:28px;flex:none;display:block;object-fit:contain}
+.row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.row+.row{margin-top:6px}
+.note{color:var(--mute);font-size:13px;margin:6px 0}
+main{display:flex;flex-direction:column;min-height:0;min-width:0}
+.view{flex:1 1 0;min-height:120px;display:flex;flex-direction:column;background:var(--sheet)}
+.vbar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:6px 10px;background:var(--panel);border-bottom:1px solid var(--line)}
+.vbar b{font-size:14px}
+.vbar .where{margin-left:auto;color:var(--mute);font-size:13px;font-variant-numeric:tabular-nums}
+.seg{display:inline-flex}
+.seg button{border-radius:0;margin-left:-1px;padding:3px 9px}
+.seg button:first-child{border-radius:6px 0 0 6px}.seg button:last-child{border-radius:0 6px 6px 0}
+.num{min-width:2.4em;text-align:center;font-weight:600;font-variant-numeric:tabular-nums}
+canvas{flex:1;min-height:0;width:100%;touch-action:none;display:block;cursor:crosshair}
+#split{height:7px;cursor:row-resize;background:var(--line);touch-action:none}
+.sec-item{padding:8px 0;border-top:1px solid var(--line)}
+.sec-item .nm{font-weight:600;overflow-wrap:anywhere}
+.sec-item button{padding:2px 8px;font-size:13px}
+table{border-collapse:collapse;width:100%}
+td{padding:3px 0;vertical-align:middle}
+td:first-child{width:32px}
+td:last-child{text-align:right;font-variant-numeric:tabular-nums;padding-left:8px}
+td .ico{width:24px;height:24px}
+.lims{display:grid;grid-template-columns:auto 1fr 1fr;gap:5px 6px;align-items:center;margin:8px 0}
+.lims input{width:100%}
+.key{display:grid;grid-template-columns:30px 1fr;gap:6px 8px;align-items:center;font-size:13px}
+.key svg{width:28px;height:28px;color:var(--ink)}
+#toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:var(--ink);color:var(--panel);padding:9px 14px;border-radius:8px;max-width:min(90vw,560px);z-index:9}
+dialog{border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink);width:min(460px,92vw);padding:18px}
+dialog::backdrop{background:#0008}
+#docs{max-height:50vh;overflow:auto;margin:10px 0}
+a{color:var(--hot);overflow-wrap:anywhere}
+summary{cursor:pointer}
+#selBox[hidden]+h2{margin-top:0}
+@media (max-width:900px){
+ .seg{flex-wrap:wrap}
+ html,body{height:auto}
+ body{grid-template:auto auto auto auto / minmax(0,1fr)}
+ main{order:1;height:86vh}header{order:0}aside{order:2;overflow:visible}
+ .vbar .where{margin-left:0}
+}
+</style>
+</head>
+<body>
+<header>
+  <button id="bDocs">Planos…</button>
+  <input id="docName" aria-label="Nombre del plano" maxlength="80">
+  <span id="docKind" class="kind"></span>
+  <span class="seg" role="group" aria-label="Herramienta" id="tools"></span>
+  <button id="bUndo" title="Ctrl+Z">Deshacer</button>
+  <button id="bRedo" title="Ctrl+Y">Rehacer</button>
+  <span class="sp"></span>
+  <button id="bImport">Importar archivo</button>
+  <button id="bExport">Exportar plano</button>
+  <input type="file" id="fImport" accept=".json,application/json" multiple hidden>
+</header>
+
+<aside id="left">
+  <h2>Piezas</h2>
+  <div class="row"><label for="stage">Compleción</label><select id="stage"></select></div>
+  <div id="palette"></div>
+  <h2>Secciones guardadas</h2>
+  <p class="note" id="secHelp">Selecciona una zona y guárdala para reutilizarla en cualquier plano.</p>
+  <div id="sections"></div>
+</aside>
+
+<main>
+  <section class="view" id="vPlan" aria-label="Planta">
+    <div class="vbar"><b>Planta</b>
+      <button id="lvDown" aria-label="Bajar una planta" title="AvPág">−</button><span class="num" id="lv"></span><button id="lvUp" aria-label="Subir una planta" title="RePág">+</button>
+      <span class="seg" data-depth="plan" role="group" aria-label="Cara al pulsar en el centro"></span>
+      <label><input type="checkbox" id="ghost" checked> Ver planta inferior</label>
+      <span class="where" id="wPlan"></span></div>
+    <canvas id="cPlan"></canvas>
+  </section>
+  <div id="split" title="Arrastra para cambiar el tamaño"></div>
+  <section class="view" id="vCut" style="flex-grow:.75" aria-label="Corte lateral">
+    <div class="vbar"><b>Corte</b>
+      <span class="seg" id="cutDir" role="group" aria-label="Dirección del corte"></span>
+      <button id="ctDown" aria-label="Corte anterior">−</button><span class="num" id="ct"></span><button id="ctUp" aria-label="Corte siguiente">+</button>
+      <span class="seg" data-depth="cut" role="group" aria-label="Cara al pulsar en el centro"></span>
+      <span class="where" id="wCut"></span></div>
+    <canvas id="cCut"></canvas>
+  </section>
+</main>
+
+<aside id="right">
+  <div id="selBox" hidden>
+    <h2>Selección</h2>
+    <div class="lims" id="lims"></div>
+    <div class="row"><input id="secName" placeholder="Nombre de la sección" aria-label="Nombre de la sección" maxlength="80" style="flex:1"><button id="bSaveSec">Guardar sección</button></div>
+    <div class="row"><button id="bCopy" title="Ctrl+C">Copiar</button><button id="bCutSel" title="Ctrl+X">Mover</button><button id="bDelSel" title="Supr">Borrar</button><button id="bUnsel" title="Esc">Quitar</button></div>
+  </div>
+  <h2>Cómo leer el plano</h2>
+  <div class="key">
+    <svg viewBox="0 0 28 28"><rect x="2" y="2" width="24" height="24" fill="#6f8496" stroke="#3f505e"/><path d="M2 2 26 26M26 2 2 26" stroke="#3f505e"/></svg><span>Frame completo (bloque relleno)</span>
+    <svg viewBox="0 0 28 28"><rect x="2" y="2" width="24" height="24" fill="#6f849644" stroke="#6f8496" stroke-dasharray="4 3"/></svg><span>Frame a medias: deja pasar gas</span>
+    <svg viewBox="0 0 28 28"><path d="M4 2V26" stroke="currentColor" stroke-width="5"/></svg><span>Wall en una cara</span>
+    <svg viewBox="0 0 28 28"><path d="M2 14H26" stroke="#e09a1f" stroke-width="7"/><path d="M14 9V19" stroke="#5c3a00" stroke-width="2"/></svg><span>Puerta en una cara</span>
+    <svg viewBox="0 0 28 28"><rect x="1" y="1" width="26" height="26" fill="none" stroke="#8888"/><rect x="17" y="3" width="8" height="8" fill="#6f8496"/><rect x="3" y="17" width="8" height="8" fill="#6f8496"/></svg><span>Marca de arriba: techo. Marca de abajo: suelo. Rellena si es frame</span>
+    <svg viewBox="0 0 28 28"><rect x="1" y="1" width="26" height="26" fill="none" stroke="#8888"/><rect x="17.500" y="3.500" width="7" height="7" fill="none" stroke="currentColor" stroke-width="2"/></svg><span>Marca hueca: es un wall</span>
+  </div>
+  <h2>Materiales</h2>
+  <div id="mats"></div>
+  <h2>Iconos de la wiki</h2>
+  <p class="note" id="icoState" aria-live="polite"></p>
+  <div class="row"><button id="bIco">Descargar los que faltan</button><button id="bIcoFiles">Cargar desde archivos</button></div>
+  <details id="icoMiss" class="note" hidden><summary>Iconos que faltan</summary>
+    <p>La wiki puede pedir una comprobación antes de servir imágenes. Abre uno de estos enlaces, espera a que cargue y vuelve a pulsar «Descargar los que faltan». Si sigue sin funcionar, guarda las imágenes con su nombre original y usa «Cargar desde archivos».</p>
+    <div id="icoList"></div></details>
+  <input type="file" id="fIco" accept="image/*" multiple hidden>
+  <h2>Atajos</h2>
+  <p class="note">Rueda: zoom. Espacio y arrastrar, o botón central: mover la vista. Botón derecho: borrar. Mayús: usar la otra cara (techo o suelo). G: girar una sección. Re Pág y Av Pág: cambiar de planta.</p>
+</aside>
+
+<dialog id="dDocs"><h2>Tus planos</h2><div id="docs"></div>
+<div class="row"><button id="bNew">Plano nuevo</button><button id="bBackup">Exportar todo</button><button id="bCloseDocs">Cerrar</button></div></dialog>
+<div id="toast" role="status" hidden></div>
+
+<script src="datos.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
