@@ -825,7 +825,7 @@ function removeDoc(d) {
   if (wasOpen) open(lib.find(q => q.kind === 'base') ?? addDoc(makeDoc('base', 'Mi base')));
   flush(); renderSections(); renderDocs();
   $('toast').hidden = false; clearTimeout(toastTimer);
-  $('toast').replaceChildren(`«${d.name}» borrado. `, btn('Recuperar', () => { lib.splice(i, 0, d); $('toast').hidden = true; flush(); renderSections(); renderDocs(); }, {style: 'color:var(--ink)'}));
+  $('toast').replaceChildren(`«${d.name}» borrado. `, btn('Recuperar', () => { lib.splice(i, 0, d); $('toast').hidden = true; if (wasOpen) open(d); flush(); renderSections(); renderDocs(); }, {style: 'color:var(--ink)'}));
   toastTimer = setTimeout(() => $('toast').hidden = true, 9000);
 }
 const addDoc = d => (lib.push(d), d);
@@ -846,9 +846,17 @@ function center() {
     v.ox = 30 + f.W / 2 - (b[a.U][0] + f.w / 2) * v.s; v.oy = 10 + f.H / 2 - (a.flip ? -1 : 1) * (b[a.V][0] + f.h / 2) * v.s;
   }
 }
+const bases = () => lib.filter(d => d.kind === 'base').sort((a, b) => (b.updated ?? 0) - (a.updated ?? 0));
+const when = d => d.updated ? new Date(d.updated).toLocaleString('es', {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'}) : '';
+function freeName(n) { let name = n, i = 2; while (lib.some(d => d.name === name)) name = `${n.slice(0, 74)} ${i++}`; return name; }
+function newPlan() { $('dDocs').close(); $('menu').hidePopover(); open(addDoc(makeDoc('base', freeName('Base nueva')))); $('docName').select(); toast('Plano nuevo. El anterior sigue guardado en el menú «Plano».'); }
+function renderMenu() {
+  const others = bases().filter(d => d !== doc).slice(0, 5);
+  $('recent').replaceChildren(...(others.length ? [el('h3', {textContent: 'Abrir uno anterior'})] : []), ...others.map(d => { const b = btn(d.name, () => { $('menu').hidePopover(); open(d); }); b.append(el('kbd', {textContent: when(d)})); return b; }));
+}
 function renderDocs() {
-  $('docs').replaceChildren(...lib.filter(d => d.kind === 'base').map(d => el('div', {className: 'sec-item'}, el('div', {className: 'nm', textContent: d.name + (d === doc ? ' (abierto)' : '')}),
-    el('div', {className: 'row'}, btn('Abrir', () => { open(d); $('dDocs').close(); }), btn('Duplicar', () => { addDoc(makeDoc('base', (d.name + ' (copia)').slice(0, 80), clone(d.data))); flush(); renderDocs(); }), btn('Exportar', () => exportDocs(d.name, [d])), btn('Borrar', () => removeDoc(d))))));
+  $('docs').replaceChildren(...bases().map(d => el('div', {className: 'sec-item'}, el('div', {className: 'nm', textContent: d.name + (d === doc ? ' (abierto)' : '')}), el('div', {className: 'note', textContent: 'Último uso: ' + when(d)}),
+    el('div', {className: 'row'}, btn('Abrir', () => { open(d); $('dDocs').close(); }), btn('Duplicar', () => { addDoc(makeDoc('base', freeName((d.name + ' (copia)').slice(0, 80)), clone(d.data))); flush(); renderDocs(); }), btn('Guardar en archivo', () => exportDocs(d.name, [d])), btn('Borrar', () => removeDoc(d))))));
 }
 const fmt = n => n.toLocaleString('es', {maximumFractionDigits: 1});
 function renderMats() {
@@ -910,7 +918,16 @@ $('bSaveSec').onclick = () => {
   addDoc(makeDoc('seccion', name, data)); $('secName').value = ''; flush(); renderSections(); toast(`«${name}» guardada en tus secciones.`);
 };
 $('bDocs').onclick = () => { renderDocs(); $('dDocs').showModal(); }; $('bCloseDocs').onclick = () => $('dDocs').close();
-$('bNew').onclick = () => { open(addDoc(makeDoc('base', 'Base nueva'))); $('dDocs').close(); $('docName').select(); };
+$('bNew').onclick = $('bNew2').onclick = newPlan;
+$('bDup').onclick = () => { open(addDoc(makeDoc(doc.kind, freeName((doc.name + ' (copia)').slice(0, 80)), clone(doc.data)))); toast(`Ahora editas «${doc.name}».`); };
+$('bDelDoc').onclick = () => removeDoc(doc);
+$('menu').addEventListener('beforetoggle', e => { if (e.newState !== 'open') return; renderMenu(); const r = $('bMenu').getBoundingClientRect(); $('menu').style.left = Math.max(8, Math.min(r.left, innerWidth - 300)) + 'px'; $('menu').style.top = r.bottom + 4 + 'px'; });
+$('menu').addEventListener('click', e => e.target.closest('button') && $('menu').hidePopover());
+addEventListener('keydown', e => {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || $('dDocs').open) return;
+  const b = {s: 'bExport', o: 'bImport'}[e.key.toLowerCase()];
+  if (b) { e.preventDefault(); document.activeElement?.blur(); $(b).click(); } // blur: confirma el nombre a medio escribir
+});
 $('bIco').onclick = loadIcons; $('bIcoFiles').onclick = () => $('fIco').click();
 /* Admite los nombres de la wiki con sus variantes: «32px-ItemKitTank.png», «StructureTank.webp», «ItemKitTank (1).png». */
 const stem = n => decodeURI(n.replace(/%(?![0-9a-f]{2})/gi, '%25')).replace(/\.\w+$/, '').replace(/^\d+px-/i, '').replace(/ ?\(\d+\)$/, '').replace(/[ _-]/g, '').toLowerCase();

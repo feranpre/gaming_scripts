@@ -76,6 +76,12 @@ td .ico{width:24px;height:24px}
 #toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:var(--ink);color:var(--panel);padding:9px 14px;border-radius:8px;max-width:min(90vw,560px);z-index:9}
 dialog{border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink);width:min(460px,92vw);padding:18px}
 dialog::backdrop{background:#0008}
+#menu{position:fixed;margin:0;inset:auto;width:min(290px,92vw);max-height:85vh;overflow:auto;padding:6px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink);box-shadow:0 6px 24px #0003}
+#menu button{display:flex;justify-content:space-between;gap:12px;width:100%;text-align:left;border-color:transparent;background:none;white-space:normal;overflow-wrap:anywhere}
+#menu button:hover,#menu button:focus-visible{background:var(--hot-bg)}
+#menu hr{border:0;border-top:1px solid var(--line);margin:6px 0}
+#menu h3,#menu .note{margin:8px 10px 4px}
+kbd{font:12px var(--ui);color:var(--mute);white-space:nowrap}
 #docs{max-height:50vh;overflow:auto;margin:10px 0}
 a{color:var(--hot);overflow-wrap:anywhere}
 summary{cursor:pointer}
@@ -90,15 +96,26 @@ summary{cursor:pointer}
 <body>
 <header>
   <button id="bLeft" title="Mostrar u ocultar la barra izquierda ([)">Piezas</button>
-  <button id="bDocs">Planos…</button>
+  <button id="bMenu" popovertarget="menu">Plano ▾</button>
+  <div id="menu" popover aria-label="Plano">
+    <button id="bNew">Plano nuevo</button>
+    <div id="recent"></div>
+    <button id="bDocs">Ver todos los planos…</button>
+    <hr>
+    <button id="bImport">Abrir desde archivo…<kbd>Ctrl+O</kbd></button>
+    <button id="bExport">Guardar en archivo<kbd>Ctrl+S</kbd></button>
+    <button id="bBackup">Guardar todo en un archivo</button>
+    <hr>
+    <button id="bDup">Duplicar</button>
+    <button id="bDelDoc">Borrar</button>
+    <p class="note">Los cambios se guardan solos en este navegador. Guarda un archivo para tener copia o pasarlo a otro equipo.</p>
+  </div>
   <input id="docName" aria-label="Nombre del plano" maxlength="80">
   <span id="docKind" class="kind"></span>
   <span class="seg" role="group" aria-label="Herramienta" id="tools"></span>
   <button id="bUndo" title="Ctrl+Z">Deshacer</button>
   <button id="bRedo" title="Ctrl+Y">Rehacer</button>
   <span class="sp"></span>
-  <button id="bImport">Importar archivo</button>
-  <button id="bExport">Exportar plano</button>
   <button id="bRight" title="Mostrar u ocultar la barra derecha (])">Detalles</button>
   <input type="file" id="fImport" accept=".json,application/json" multiple hidden>
   <div id="colors" class="row" role="group" aria-label="Color de pintura" hidden></div>
@@ -183,7 +200,7 @@ summary{cursor:pointer}
 </aside>
 
 <dialog id="dDocs"><h2>Tus planos</h2><div id="docs"></div>
-<div class="row"><button id="bNew">Plano nuevo</button><button id="bBackup">Exportar todo</button><button id="bCloseDocs">Cerrar</button></div></dialog>
+<div class="row"><button id="bNew2">Plano nuevo</button><button id="bCloseDocs">Cerrar</button></div></dialog>
 <div id="toast" role="status" hidden></div>
 
 <script src="datos.js"></script>
