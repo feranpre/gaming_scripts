@@ -3,7 +3,8 @@
    cells["x,y,z"]           pieza que ocupa la casilla entera (frames)
    faces["x,y,z,eje"]       pieza en una cara: eje x = cara oeste, y = cara norte, z = suelo.
                             La cara este/sur/techo es la oeste/norte/suelo de la casilla vecina.
-   devs["x,y,z,a,b,c"]      equipo en la rejilla de 0,5 m (a, b, c de 0 a 3) */
+   devs["x,y,z,a,b,c"]      equipo en la rejilla de 0,5 m (a, b, c de 0 a 3).
+                            La clave es la esquina oeste/norte/suelo; r son los giros de 90° (0 = frente al sur). */
 const $ = id => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const AX = ['x', 'y', 'z'], LAYERS = ['cells', 'faces', 'devs'];
@@ -16,7 +17,7 @@ const mod = (o, k, v) => ({...o, [k]: v});
 
 /* ---------- Estado ---------- */
 let lib = [], doc = null, undo = [], redo = [];
-let tool = 'paint', piece = 'frame_steel', stage = 3, level = 0;
+let tool = 'paint', piece = 'frame_steel', stage = 3, rot = 0, level = 0;
 let cut = {dir: 'x', x: 0, y: 0};
 let depth = {plan: 'low', cut: 'low'}, sel = null, stamp = null, hover = null, drag = null;
 const TOOLS = [['paint', 'Colocar', 'B'], ['rect', 'Rectángulo', 'F'], ['erase', 'Borrar', 'E'], ['select', 'Seleccionar', 'S'], ['cut', 'Mover corte', 'C']];
@@ -26,6 +27,7 @@ const store = {
   get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } },
 };
+const ui = {l: 264, r: 272, hl: false, hr: false, split: .58, open: ['Frames', 'Paredes', 'Puertas'], ...store.get('sbp.ui')};
 let saveTimer = 0, toastTimer = 0;
 function flush() {
   clearTimeout(saveTimer); saveTimer = 0;
@@ -58,7 +60,9 @@ const inBox = (layer, k, b) => {
 function extent(data) {
   const b = {x: [Infinity, -Infinity], y: [Infinity, -Infinity], z: [Infinity, -Infinity]};
   let any = false;
-  for (const L of ['cells', 'devs']) for (const k in data[L]) { any = true; const p = parse(k); for (const a of AX) { b[a][0] = Math.min(b[a][0], p[a]); b[a][1] = Math.max(b[a][1], p[a]); } }
+  const grow = (a, lo, hi) => { b[a][0] = Math.min(b[a][0], lo); b[a][1] = Math.max(b[a][1], hi); };
+  for (const k in data.cells) { any = true; const p = parse(k); for (const a of AX) grow(a, p[a], p[a]); }
+  for (const k in data.devs) { any = true; const q = devBox(k, data.devs[k]); for (const a of AX) grow(a, Math.floor(q[a][0] / 4), Math.floor((q[a][1] - 1) / 4)); }
   // Una pared en el borde ya queda cubierta por la casilla de al lado; solo amplía si no lo está.
   for (const k in data.faces) {
     any = true; const p = parse(k), f = p.rest[0];
@@ -77,6 +81,12 @@ function extract(data, b) {
   return o;
 }
 const sizeOf = b => AX.map(a => b[a][1] - b[a][0] + 1);
+/* Máquinas: medidas en casillas de 0,5 m según su giro, y volumen que ocupan. */
+const dimOf = it => { const [w, d, h] = PIECES[it.t].dim; return it.r % 2 ? {x: d, y: w, z: h} : {x: w, y: d, z: h}; };
+function devBox(k, it) { const p = parse(k), m = dimOf(it), o = {}; AX.forEach((a, i) => { const n = p[a] * 4 + +p.rest[i]; o[a] = [n, n + m[a]]; }); return o; }
+const smallKey = q => [...AX.map(a => Math.floor(q[a] / 4)), ...AX.map(a => q[a] - Math.floor(q[a] / 4) * 4)].join();
+const inSlice = (b, a) => b[a.W][0] < a.w * 4 + 4 && b[a.W][1] > a.w * 4;
+const clashes = (k, it) => { const b = devBox(k, it); return Object.keys(doc.data.devs).filter(q => { const c = devBox(q, doc.data.devs[q]); return AX.every(a => b[a][0] < c[a][1] && c[a][0] < b[a][1]); }); };
 /* Giro de 90° a la derecha visto desde arriba. */
 function rotate(s) {
   const [w, h, t] = s.size, o = empty();
@@ -85,7 +95,7 @@ function rotate(s) {
     const p = parse(k), f = p.rest[0];
     o.faces[(f === 'x' ? [h - 1 - p.y, p.x, p.z, 'y'] : f === 'y' ? [h - p.y, p.x, p.z, 'x'] : [h - 1 - p.y, p.x, p.z, 'z']).join()] = s.data.faces[k];
   }
-  for (const k in s.data.devs) { const p = parse(k), r = p.rest.map(Number); o.devs[[h - 1 - p.y, p.x, p.z, 3 - r[1], r[0], r[2]].join()] = s.data.devs[k]; }
+  for (const k in s.data.devs) { const it = s.data.devs[k], b = devBox(k, it); o.devs[smallKey({x: h * 4 - b.y[1], y: b.x[0], z: b.z[0]})] = {...it, r: ((it.r ?? 0) + 1) % 4}; }
   return {...s, data: o, size: [h, w, t]};
 }
 function* placed(s, at) {
@@ -102,7 +112,7 @@ function clean(raw) {
       (L !== 'faces' || AX.includes(r[0])) && (L !== 'devs' || r.every(n => /^[0-3]$/.test(n)));
     if (!ok) { lost++; continue; }
     const s = Number.isInteger(v.s) ? Math.min(def.st.length, Math.max(1, v.s)) : def.st.length;
-    o[L][p.map((n, i) => i < 3 ? +n : n).join()] = {t: v.t, s};
+    o[L][p.map((n, i) => i < 3 ? +n : n).join()] = L === 'devs' ? {t: v.t, s, r: [1, 2, 3].includes(v.r) ? v.r : 0} : {t: v.t, s};
   }
   return {data: o, lost};
 }
@@ -135,9 +145,9 @@ const views = {
   cut: {id: 'cut', cv: $('cCut'), where: $('wCut'), s: 56, ox: 0, oy: 0},
 };
 function axes(v) {
-  if (v.id === 'plan') return {U: 'x', V: 'y', W: 'z', flip: false, w: level, low: 'Suelo', high: 'Techo'};
-  return cut.dir === 'x' ? {U: 'x', V: 'z', W: 'y', flip: true, w: cut.y, low: 'Fondo (norte)', high: 'Frente (sur)'}
-                         : {U: 'y', V: 'z', W: 'x', flip: true, w: cut.x, low: 'Frente (oeste)', high: 'Fondo (este)'};
+  if (v.id === 'plan') return {U: 'x', V: 'y', W: 'z', flip: false, w: level, low: 'Suelo', high: 'Techo', far: 'low'};
+  return cut.dir === 'x' ? {U: 'x', V: 'z', W: 'y', flip: true, w: cut.y, low: 'Fondo (norte)', high: 'Frente (sur)', far: 'low'}
+                         : {U: 'y', V: 'z', W: 'x', flip: true, w: cut.x, low: 'Frente (oeste)', high: 'Fondo (este)', far: 'high'};
 }
 const px = (v, u) => v.ox + u * v.s;
 const py = (v, a, n) => v.oy + (a.flip ? -n : n) * v.s;
@@ -149,25 +159,32 @@ const faceKey = (p, axis, high) => key(high ? mod(p, axis, p[axis] + 1) : p, axi
 function target(v, mx, my, shift) {
   const a = axes(v), U = (mx - v.ox) / v.s, N = (a.flip ? -1 : 1) * (my - v.oy) / v.s;
   const u = Math.floor(U), n = Math.floor(N), fu = U - u, fn = N - n, p = pos(a, u, n);
-  const e = [[fu, a.U, false], [1 - fu, a.U, true], [fn, a.V, false], [1 - fn, a.V, true]].sort((q, r) => q[0] - r[0])[0];
+  // En el corte, una puerta casi siempre va en vertical: el suelo y el techo exigen apuntar más cerca.
+  const k = a.flip && PIECES[piece].k === 'door' ? 2 : 1;
+  const e = [[fu, a.U, false], [1 - fu, a.U, true], [fn * k, a.V, false], [(1 - fn) * k, a.V, true]].sort((q, r) => q[0] - r[0])[0];
   const edge = e[0] < .24, high = (depth[v.id] === 'high') !== !!shift;
   const axis = edge ? e[1] : a.W, hi = edge ? e[2] : high;
-  const sub = {[a.U]: Math.min(3, Math.floor(fu * 4)), [a.V]: Math.min(3, Math.floor(fn * 4)), [a.W]: high ? 3 : 0};
-  return {v, a, u, n, p, edge, axis, hi, cell: key(p), face: faceKey(p, axis, hi), dev: key(p, sub.x, sub.y, sub.z)};
+  const at = {[a.U]: U * 4, [a.V]: N * 4}, m = PIECES[piece].dim ? dimOf(made()) : {x: 1, y: 1, z: 1};
+  const dev = smallKey({[a.U]: Math.round(at[a.U] - m[a.U] / 2), [a.V]: Math.round(at[a.V] - m[a.V] / 2), [a.W]: a.w * 4 + (high ? 4 - m[a.W] : 0)});
+  return {v, a, u, n, p, edge, axis, hi, cell: key(p), face: faceKey(p, axis, hi), dev, at};
 }
+/* Máquina bajo el cursor; si hay varias, la más pequeña. */
+const devAt = t => Object.keys(doc.data.devs).map(k => [k, devBox(k, doc.data.devs[k])])
+  .filter(([, b]) => inSlice(b, t.a) && [t.a.U, t.a.V].every(x => t.at[x] >= b[x][0] && t.at[x] < b[x][1]))
+  .sort((p, q) => AX.reduce((n, x) => n * (p[1][x][1] - p[1][x][0]), 1) - AX.reduce((n, x) => n * (q[1][x][1] - q[1][x][0]), 1))[0]?.[0];
 const SIDE = {x: ['Oeste', 'Este'], y: ['Norte', 'Sur'], z: ['Suelo', 'Techo']};
 function what(t) {
   const d = doc.data, r = [`x ${t.p.x}, y ${t.p.y}, planta ${t.p.z}`];
   const c = d.cells[t.cell], f = d.faces[t.face];
   if (c) r.push(PIECES[c.t].n + (c.s < PIECES[c.t].st.length ? ` (fase ${c.s})` : ''));
   if (PIECES[piece].layer === 'face' || f) r.push(SIDE[t.axis][+t.hi] + ': ' + (f ? PIECES[f.t].n : 'libre'));
-  const dv = Object.keys(d.devs).filter(k => k.startsWith(t.cell + ',')).map(k => PIECES[d.devs[k].t].n);
-  if (dv.length) r.push(dv.join(', '));
+  const dv = devAt(t); if (dv) r.push(PIECES[d.devs[dv].t].n);
   return r.join(' · ');
 }
 
 /* ---------- Edición ---------- */
-const put = (L, k) => { doc.data[L][k] = {t: piece, s: Math.min(stage, PIECES[piece].st.length)}; };
+const made = () => { const P = PIECES[piece], o = {t: piece, s: Math.min(stage, P.st.length)}; if (P.dim) o.r = rot; return o; };
+const put = (L, k) => { doc.data[L][k] = made(); };
 /* Al arrastrar una pared se queda en la línea donde empezó. */
 function lockFace(t) {
   const l = drag.lock ??= {edge: t.edge, axis: t.axis, hi: t.hi, at: t.p[t.axis] + (t.hi ? 1 : 0)};
@@ -175,16 +192,15 @@ function lockFace(t) {
 }
 function paint(t) {
   const L = LAYER_OF[PIECES[piece].layer];
-  put(L, L === 'cells' ? t.cell : L === 'devs' ? t.dev : lockFace(t));
+  if (L !== 'devs') return put(L, L === 'cells' ? t.cell : lockFace(t));
+  if (drag.done) return; drag.done = true; // una máquina por clic, sin arrastre
+  if (clashes(t.dev, made()).some(k => k !== t.dev || doc.data.devs[k].t !== piece)) return toast('Ahí ya hay una máquina. Bórrala antes o busca otro hueco.');
+  put(L, t.dev);
 }
 /* Borra lo que se ve bajo el cursor, de lo más pequeño a lo más grande. */
 function erase(t) {
   const d = doc.data;
-  const near = Object.keys(d.devs).filter(k => k.startsWith(t.cell + ',')).map(k => {
-    const r = parse(k).rest, i = AX.indexOf(t.a.U), j = AX.indexOf(t.a.V), q = parse(t.dev).rest;
-    return [Math.max(Math.abs(r[i] - q[i]), Math.abs(r[j] - q[j])), k];
-  }).sort((a, b) => a[0] - b[0])[0];
-  if (near && near[0] === 0) return delete d.devs[near[1]];
+  const m = devAt(t); if (m) return delete d.devs[m];
   if (t.edge && d.faces[t.face]) return delete d.faces[t.face];
   if (d.cells[t.cell]) return delete d.cells[t.cell];
   if (!t.edge) delete d.faces[t.face];
@@ -221,9 +237,13 @@ function removeBox(b) { for (const L of LAYERS) for (const k in doc.data[L]) if 
 const stampAt = t => { const W = t.a.W, o = stamp.origin; return o ? mod(t.p, W, o.b[W] + t.a.w - o.w[W]) : t.p; };
 function placeStamp(t) {
   let n = 0;
-  edit(() => { for (const [L, k, val] of placed(stamp, stampAt(t))) { if (doc.data[L][k]) n++; doc.data[L][k] = {...val}; } });
+  edit(() => { for (const [L, k, val] of placed(stamp, stampAt(t))) {
+    if (L === 'devs') for (const q of clashes(k, val)) { delete doc.data.devs[q]; n++; }
+    if (doc.data[L][k]) n++; doc.data[L][k] = {...val};
+  } });
   if (n) toast(`Colocada. Ha sustituido ${n} ${n === 1 ? 'pieza que ya estaba' : 'piezas que ya estaban'}. Deshacer: Ctrl+Z.`);
-  if (stamp.once) { stamp = null; }
+  if (stamp.once) stamp = null;
+  follow(t);
   refresh();
 }
 function startStamp(name, data, once = false, box = null) {
@@ -245,12 +265,23 @@ function copySel(move) {
 let space = false; const touches = new Map(); let pinch = null;
 function local(v, e) { const r = v.cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
 function zoom(v, x, y, f) { const s = Math.min(160, Math.max(12, v.s * f)), k = s / v.s; v.ox = x - (x - v.ox) * k; v.oy = y - (y - v.oy) * k; v.s = s; }
+/* Vistas enlazadas: mismo zoom, y con el corte oeste–este también las mismas columnas. */
+function sync(v) {
+  if (!$('link').checked) return;
+  const o = v.id === 'plan' ? views.cut : views.plan;
+  zoom(o, o.cv.clientWidth / 2, o.cv.clientHeight / 2, v.s / o.s); if (cut.dir === 'x') o.ox = v.ox;
+}
+/* La otra vista pasa por el punto que se acaba de editar. */
+function follow(t) {
+  if (!$('link').checked) return;
+  if (t.v.id === 'plan') { cut.x = t.p.x; cut.y = t.p.y; } else { level = t.p.z; cut[t.a.U] = t.p[t.a.U]; }
+}
 /* Un trazo con un dedo se cancela si aparece un segundo dedo: era un gesto de zoom. */
 function cancelDrag() { if (!drag) return; if (before !== null) { doc.data = JSON.parse(before); before = null; } drag = null; }
 for (const v of Object.values(views)) {
   const c = v.cv;
   c.addEventListener('contextmenu', e => e.preventDefault());
-  c.addEventListener('wheel', e => { e.preventDefault(); const [x, y] = local(v, e); zoom(v, x, y, Math.exp(-e.deltaY * (e.deltaMode ? .04 : .0015))); draw(); }, {passive: false});
+  c.addEventListener('wheel', e => { e.preventDefault(); const [x, y] = local(v, e); zoom(v, x, y, Math.exp(-Math.max(-120, Math.min(120, e.deltaY)) * (e.deltaMode ? .04 : .0015))); sync(v); draw(); }, {passive: false});
   c.addEventListener('pointerdown', e => {
     const [x, y] = local(v, e); c.setPointerCapture(e.pointerId);
     if (e.pointerType === 'touch') { touches.set(e.pointerId, [x, y]); if (touches.size === 2) { cancelDrag(); pinch = null; return refresh(); } if (touches.size > 2) return; }
@@ -273,12 +304,12 @@ for (const v of Object.values(views)) {
       if (touches.size === 2) {
         const [p, q] = [...touches.values()], m = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2], d = Math.hypot(p[0] - q[0], p[1] - q[1]) || 1;
         if (pinch) { v.ox += m[0] - pinch.m[0]; v.oy += m[1] - pinch.m[1]; zoom(v, m[0], m[1], d / pinch.d); }
-        pinch = {m, d}; return draw();
+        pinch = {m, d}; sync(v); return draw();
       }
     }
     if (drag && drag.v !== v) return;
     const t = hover = target(v, x, y, e.shiftKey);
-    if (drag?.mode === 'pan') { v.ox += x - drag.x; v.oy += y - drag.y; drag.x = x; drag.y = y; }
+    if (drag?.mode === 'pan') { v.ox += x - drag.x; v.oy += y - drag.y; drag.x = x; drag.y = y; sync(v); }
     else if (drag?.mode === 'cut') { cut.x = t.p.x; cut.y = t.p.y; renderBars(); }
     else if (drag?.mode === 'select') sel = {...boxFrom(drag.from, t), by: v.id};
     else if (drag?.mode === 'rect') drag.to = t;
@@ -294,6 +325,7 @@ for (const v of Object.values(views)) {
     if (!drag || drag.v !== v) return;
     if (e.type === 'pointercancel') { cancelDrag(); return refresh(); }
     if (drag.mode === 'rect') for (const [L, k] of rectKeys(drag.from, drag.to)) put(L, k);
+    if (hover && ['paint', 'erase', 'rect'].includes(drag.mode)) follow(hover);
     drag = null; commit(); refresh();
   };
   c.addEventListener('pointerup', up); c.addEventListener('pointercancel', up);
@@ -312,7 +344,8 @@ addEventListener('keydown', e => {
   }
   if (e.code === 'Space' && !e.target.closest('button')) { e.preventDefault(); space = true; }
   else if (k === 'escape') { if (stamp?.once) toast('Movimiento cancelado. Con Ctrl+Z recuperas las piezas.'); stamp ? stamp = null : sel = null; refresh(); }
-  else if (k === 'g' && stamp) { stamp = rotate(stamp); draw(); }
+  else if (k === 'g' && (stamp || PIECES[piece].dim)) { if (stamp) stamp = rotate(stamp); else { rot = (rot + 1) % 4; hover = null; } draw(); }
+  else if (k === '[') toggleSide('l'); else if (k === ']') toggleSide('r');
   else if ((k === 'delete' || k === 'backspace') && sel) edit(() => removeBox(sel));
   else if (k === 'pageup' || k === 'pagedown') { e.preventDefault(); setLevel(level + (k === 'pageup' ? 1 : -1)); }
   else { const t = TOOLS.find(t => t[2].toLowerCase() === k); if (t) setTool(t[0]); }
@@ -320,7 +353,7 @@ addEventListener('keydown', e => {
 addEventListener('keyup', e => { if (e.code === 'Space') space = false; });
 addEventListener('blur', () => space = false);
 addEventListener('dragover', e => e.preventDefault());
-addEventListener('drop', e => { e.preventDefault(); if (e.dataTransfer.files.length) importFiles([...e.dataTransfer.files]); });
+addEventListener('drop', e => { e.preventDefault(); const f = [...e.dataTransfer.files], im = f.filter(q => q.type.startsWith('image/')), ot = f.filter(q => !im.includes(q)); if (im.length) loadIconFiles(im); if (ot.length) importFiles(ot); });
 
 /* ---------- Dibujo ---------- */
 const dark = matchMedia('(prefers-color-scheme:dark)'); dark.addEventListener('change', () => draw());
@@ -331,96 +364,163 @@ function render(v) {
   if (!W || !H) return;
   if (c.width !== Math.round(W * r) || c.height !== Math.round(H * r)) { c.width = Math.round(W * r); c.height = Math.round(H * r); }
   const g = c.getContext('2d'), a = axes(v), s = v.s, D = dark.matches, d = doc.data;
-  const C = D ? {grid: '#2a2f34', sub: '#20242850', ink: '#e8eaec', mute: '#8b949c', hot: '#f08a55', ground: '#3a2a20'} : {grid: '#d8dcdf', sub: '#e9ebed', ink: '#1b1f23', mute: '#747c84', hot: '#b4481a', ground: '#eadfd6'};
+  const C = D ? {bg: '#181b1f', grid: '#30363c', sub: '#22262a', ink: '#e8eaec', mute: '#8b949c', hot: '#f08a55', ground: '#2b231d'}
+              : {bg: '#fafbfb', grid: '#d3d8dc', sub: '#ebeef0', ink: '#1b1f23', mute: '#6b737b', hot: '#b4481a', ground: '#efe7e0'};
   g.setTransform(r, 0, 0, r, 0, 0); g.clearRect(0, 0, W, H); g.lineCap = 'butt'; g.setLineDash([]);
   const X = u => px(v, u), Y = n => py(v, a, n);
   const top = n => Math.min(Y(n), Y(n + 1));       // borde superior de la casilla en pantalla
   const box = (u, n, pad = 0) => [X(u) + pad, top(n) + pad, s - 2 * pad, s - 2 * pad];
+  const line = (...p) => { g.beginPath(); for (let i = 0; i < p.length; i += 4) { g.moveTo(p[i], p[i + 1]); g.lineTo(p[i + 2], p[i + 3]); } g.stroke(); };
+  const text = (t, x, y, size, color, align = 'center', weight = 600) => { g.fillStyle = color; g.font = `${weight} ${size}px system-ui`; g.textAlign = align; g.textBaseline = 'middle'; g.fillText(t, x, y); };
   const u0 = Math.floor(-v.ox / s) - 1, u1 = Math.ceil((W - v.ox) / s) + 1;
   const [n0, n1] = a.flip ? [Math.floor((v.oy - H) / s) - 1, Math.ceil(v.oy / s) + 1] : [Math.floor(-v.oy / s) - 1, Math.ceil((H - v.oy) / s) + 1];
   const seen = p => p[a.U] >= u0 && p[a.U] <= u1 && p[a.V] >= n0 && p[a.V] <= n1;
+  const complete = it => it.s >= PIECES[it.t].st.length;
 
   if (a.flip) { g.fillStyle = C.ground; g.fillRect(0, Y(0), W, Math.max(0, H - Y(0))); }
-  g.lineWidth = 1; g.strokeStyle = C.grid; g.beginPath();
-  for (let u = u0; u <= u1; u++) { const x = Math.round(X(u)) + .5; g.moveTo(x, 0); g.lineTo(x, H); }
-  for (let n = n0; n <= n1; n++) { const y = Math.round(Y(n)) + .5; g.moveTo(0, y); g.lineTo(W, y); }
-  g.stroke();
-  // Planta o corte activo, visto desde la otra vista
-  g.fillStyle = C.hot + '1c';
-  if (a.flip) g.fillRect(0, top(level), W, s);
-  else if (cut.dir === 'x') g.fillRect(0, top(cut.y), W, s); else g.fillRect(X(cut.x), 0, s, H);
+  const grid = (k, color) => {
+    g.lineWidth = 1; g.strokeStyle = color; g.beginPath();
+    for (let u = u0 * k; u <= u1 * k; u++) { const x = Math.round(X(u / k)) + .5; g.moveTo(x, 0); g.lineTo(x, H); }
+    for (let n = n0 * k; n <= n1 * k; n++) { const y = Math.round(Y(n / k)) + .5; g.moveTo(0, y); g.lineTo(W, y); }
+    g.stroke();
+  };
+  if (s >= 44) grid(4, C.sub);
+  grid(1, C.grid);
 
+  /* Frame cortado por la vista: masa continua, con contorno solo donde termina. */
   const frame = (u, n, it, alpha = 1) => {
-    const P = PIECES[it.t], full = it.s >= P.st.length, [x, y, w, h] = box(u, n, 1);
-    g.globalAlpha = alpha * (full ? 1 : it.s === 2 ? .42 : .14); g.fillStyle = P.c; g.fillRect(x, y, w, h);
-    g.globalAlpha = alpha; g.strokeStyle = full ? P.d : P.c; g.lineWidth = full ? 1.5 : 2; g.setLineDash(full ? [] : [5, 4]);
-    g.strokeRect(x + 1, y + 1, w - 2, h - 2);
-    if (full) { g.beginPath(); g.moveTo(x, y); g.lineTo(x + w, y + h); g.moveTo(x + w, y); g.lineTo(x, y + h); g.stroke(); }
-    else if (s > 30) { g.setLineDash([]); g.fillStyle = C.ink; g.font = '600 12px system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(`fase ${it.s}`, x + w / 2, y + h / 2); }
+    const P = PIECES[it.t], [x, y, w, h] = box(u, n);
+    if (!complete(it)) {
+      g.globalAlpha = alpha * (it.s === 2 ? .4 : .12); g.fillStyle = P.c; g.fillRect(x + 2, y + 2, w - 4, h - 4);
+      g.globalAlpha = alpha; g.strokeStyle = P.c; g.lineWidth = 2; g.setLineDash([5, 4]); g.strokeRect(x + 3, y + 3, w - 6, h - 6); g.setLineDash([]);
+      if (s > 40) text(`fase ${it.s}`, x + w / 2, y + h / 2, 12, C.ink);
+    } else {
+      g.globalAlpha = alpha; g.fillStyle = P.c; g.fillRect(x, y, w, h); g.strokeStyle = P.d; g.lineWidth = 1;
+      line(x + w / 2, y, x, y + h / 2, x + w, y, x, y + h, x + w, y + h / 2, x + w / 2, y + h);
+      g.strokeStyle = C.ink; g.lineWidth = 2;
+      const solid = (du, dn) => { const q = d.cells[key(pos(a, u + du, n + dn))]; return alpha === 1 && q && complete(q); };
+      const lo = Y(n), hi = Y(n + 1);
+      if (!solid(-1, 0)) line(x, y, x, y + h); if (!solid(1, 0)) line(x + w, y, x + w, y + h);
+      if (!solid(0, -1)) line(x, lo, x + w, lo); if (!solid(0, 1)) line(x, hi, x + w, hi);
+    }
+    g.globalAlpha = 1;
+  };
+  const ends = (p, axis) => {
+    if (axis === a.U) { const x = X(p[a.U]), y = top(p[a.V]); return [x, y, x, y + s]; }
+    const y = Y(p[a.V]), x = X(p[a.U]); return [x, y, x + s, y];
+  };
+  const thick = Math.max(4, s * .1);
+  const wallBack = (p, axis) => { g.strokeStyle = C.ink; g.lineWidth = thick + 3; g.lineCap = 'square'; line(...ends(p, axis)); g.lineCap = 'butt'; };
+  const edgeFace = (p, axis, it, alpha = 1) => {
+    const P = PIECES[it.t], [x1, y1, x2, y2] = ends(p, axis), vert = axis === a.U, full = complete(it);
+    // t: posición a lo largo de la cara (0 a 1); o: distancia perpendicular
+    const seg = (t0, t1, o0 = 0, o1 = o0) => vert ? line(x1 + o0, y1 + s * t0, x1 + o1, y1 + s * t1) : line(x1 + s * t0, y1 + o0, x1 + s * t1, y1 + o1);
+    g.globalAlpha = alpha; g.setLineDash(full ? [] : [6, 4]);
+    if (P.k === 'wall') { g.strokeStyle = P.c; g.lineWidth = thick; g.lineCap = full ? 'square' : 'butt'; line(x1, y1, x2, y2); g.lineCap = 'butt'; }
+    else if (P.k === 'win') {
+      g.setLineDash([]); g.strokeStyle = C.bg; g.lineWidth = thick + 3; seg(.06, .94); g.setLineDash(full ? [] : [6, 4]);
+      g.strokeStyle = C.ink; g.lineWidth = 1.5; const o = (thick + 1) / 2; seg(0, 1, -o); seg(0, 1, o);
+      g.strokeStyle = P.c; g.lineWidth = Math.max(2, thick * .4); seg(0, 1);
+    } else {
+      g.setLineDash([]); g.strokeStyle = C.bg; g.lineWidth = thick + 4; seg(.02, .98);
+      g.strokeStyle = C.ink; g.lineWidth = Math.max(3, s * .07); const j = Math.max(6, s * .13);
+      for (const t of [.04, .96]) vert ? line(x1 - j, y1 + s * t, x1 + j, y1 + s * t) : line(x1 + s * t, y1 - j, x1 + s * t, y1 + j);
+      g.setLineDash(full ? [] : [4, 3]); g.strokeStyle = P.c; g.lineWidth = Math.max(4, s * .1); seg(.08, .46); seg(.54, .92);
+    }
     g.setLineDash([]); g.globalAlpha = 1;
   };
-  const edgeFace = (p, axis, it, alpha = 1) => {
-    const P = PIECES[it.t], full = it.s >= P.st.length, th = Math.max(4, s * (P.k === 'door' ? .15 : .1));
-    let x1, y1, x2, y2;
-    if (axis === a.U) { x1 = x2 = X(p[a.U]); y1 = top(p[a.V]); y2 = y1 + s; } else { y1 = y2 = Y(p[a.V]); x1 = X(p[a.U]); x2 = x1 + s; }
-    g.globalAlpha = alpha; g.setLineDash(full ? [] : [6, 4]);
-    g.strokeStyle = D ? '#0c0e10' : '#fff'; g.lineWidth = th + 2; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke();
-    g.strokeStyle = P.c; g.lineWidth = th; g.stroke(); g.setLineDash([]);
-    if (P.k === 'win') { g.strokeStyle = '#fff'; g.lineWidth = Math.max(1, th / 4); g.stroke(); }
-    if (P.k === 'door') {
-      const mx = (x1 + x2) / 2, my = (y1 + y2) / 2, k = th * .8; g.strokeStyle = '#3d2600'; g.lineWidth = 2; g.beginPath();
-      axis === a.U ? (g.moveTo(mx - k, my), g.lineTo(mx + k, my)) : (g.moveTo(mx, my - k), g.lineTo(mx, my + k)); g.stroke();
+  /* Pieza vista de frente: suelo o techo en planta, fondo o frente en el corte. */
+  const faceOn = (u, n, it, dashed) => {
+    const P = PIECES[it.t], [x, y, w, h] = box(u, n), m = s * .14;
+    if (P.k === 'wall') {
+      g.globalAlpha = .1; g.fillStyle = P.c; g.fillRect(x, y, w, h); g.globalAlpha = .75; g.strokeStyle = P.c; g.lineWidth = 1.2;
+      line(x, y + h / 3, x + w, y + h / 3, x, y + h * 2 / 3, x + w, y + h * 2 / 3); g.globalAlpha = 1; return;
     }
-    g.globalAlpha = 1;
+    if (!dashed) { g.globalAlpha = P.k === 'win' ? .25 : .5; g.fillStyle = P.c; g.fillRect(x + m, y + m, w - 2 * m, h - 2 * m); g.globalAlpha = 1; }
+    g.strokeStyle = dashed ? P.c : C.ink; g.lineWidth = 2; g.setLineDash(dashed || !complete(it) ? [5, 4] : []); g.strokeRect(x + m, y + m, w - 2 * m, h - 2 * m);
+    P.k === 'door' ? line(x + w / 2, y + m, x + w / 2, y + h - m) : line(x + m, y + h - m, x + w - m, y + m); g.setLineDash([]);
   };
-  const device = (u, n, sub, it, alpha = 1) => {
-    const P = PIECES[it.t], q = s / 4, z = Math.max(9, q * 1.25), cx = X(u) + (sub[0] + .5) * q, cy = a.flip ? Y(n) - (sub[1] + .5) * q : Y(n) + (sub[1] + .5) * q;
-    const img = icons.get(PIECES[it.t].ico ?? ITEMS[P.it].ico);
-    g.globalAlpha = alpha; g.fillStyle = D ? '#262b30' : '#fff'; g.strokeStyle = P.c; g.lineWidth = 1.5;
-    g.beginPath(); g.roundRect(cx - z / 2, cy - z / 2, z, z, 3); g.fill(); g.stroke();
-    if (img) g.drawImage(img, cx - z / 2 + 1, cy - z / 2 + 1, z - 2, z - 2);
-    else { g.fillStyle = P.c; g.font = `700 ${Math.max(6, z * (P.a.length > 2 ? .4 : .55))}px system-ui`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(P.a, cx, cy + .5); }
-    g.globalAlpha = 1;
+  const backdrop = (u, n) => {
+    const p = pos(a, u, n), far = a.far === 'high', nb = d.cells[key(mod(p, a.W, a.w + (far ? 1 : -1)))], fc = d.faces[faceKey(p, a.W, far)];
+    if (fc) return faceOn(u, n, fc, false);
+    if (nb) { g.globalAlpha = complete(nb) ? .2 : .09; g.fillStyle = PIECES[nb.t].c; g.fillRect(...box(u, n)); g.globalAlpha = 1; }
   };
-  // Marca de la cara que queda por delante o por detrás del plano
-  const marks = (u, n, high) => {
-    const p = pos(a, u, n), nb = d.cells[key(mod(p, a.W, a.w + (high ? 1 : -1)))], fc = d.faces[faceKey(p, a.W, high)];
+  const front = (u, n) => {
+    const p = pos(a, u, n), far = a.far === 'high', nb = d.cells[key(mod(p, a.W, a.w + (far ? -1 : 1)))], fc = d.faces[faceKey(p, a.W, !far)];
     if (!nb && !fc) return;
-    const P = PIECES[(fc ?? nb).t], z = Math.max(5, s * .17), m = s * .12, x = X(u) + (high ? s - m - z : m), y = top(n) + (high ? m : s - m - z);
-    if (!high && fc) { g.fillStyle = P.c + '38'; g.fillRect(...box(u, n, 1)); }
-    if (fc) { g.fillStyle = D ? '#181b1f' : '#fff'; g.fillRect(x, y, z, z); g.strokeStyle = P.c; g.lineWidth = Math.max(2, z * .25); g.setLineDash(fc.s < P.st.length ? [3, 2] : []); g.strokeRect(x + 1, y + 1, z - 2, z - 2); g.setLineDash([]); }
-    else { const full = nb.s >= P.st.length; g.globalAlpha = full ? 1 : .45; g.fillStyle = P.c; g.fillRect(x, y, z, z); g.globalAlpha = 1; }
+    if (fc && PIECES[fc.t].k !== 'wall') return faceOn(u, n, fc, true);
+    const P = PIECES[(fc ?? nb).t], z = Math.max(6, s * .16), x = X(u) + s * .88 - z, y = top(n) + s * .12;
+    if (fc) { g.fillStyle = C.bg; g.fillRect(x, y, z, z); g.strokeStyle = P.c; g.lineWidth = Math.max(2, z * .22); g.setLineDash(complete(fc) ? [] : [3, 2]); g.strokeRect(x + 1, y + 1, z - 2, z - 2); g.setLineDash([]); }
+    else { g.globalAlpha = complete(nb) ? 1 : .45; g.fillStyle = P.c; g.fillRect(x, y, z, z); g.globalAlpha = 1; }
+  };
+  const device = (k, it, alpha = 1) => {
+    const P = PIECES[it.t], b = devBox(k, it);
+    // Junto al borde de una casilla se deja sitio para el grosor de la pared.
+    const inset = n => n % 4 ? 1.5 : thick / 2 + 2, [uA, uB] = b[a.U], [nA, nB] = a.flip ? [b[a.V][1], b[a.V][0]] : b[a.V];
+    const x = X(uA / 4) + inset(uA), y = Y(nA / 4) + inset(nA), w = X(uB / 4) - inset(uB) - x, h = Y(nB / 4) - inset(nB) - y, img = icons.get(P.ico ?? ITEMS[P.it].ico);
+    g.globalAlpha = alpha; g.fillStyle = C.bg; g.fillRect(x, y, w, h); g.globalAlpha = alpha * .14; g.fillStyle = P.c; g.fillRect(x, y, w, h);
+    g.globalAlpha = alpha; g.strokeStyle = P.c; g.lineWidth = Math.min(2, s * .03 + .6); g.strokeRect(x, y, w, h);
+    if (Math.max(...P.dim) > 1) { // lado grueso = frente
+      const f = ['y1', 'x0', 'y0', 'x1'][it.r ?? 0], t = Math.max(2.5, s * .055); g.fillStyle = P.c;
+      if (f[0] === a.U) g.fillRect(f[1] === '1' ? x + w - t : x, y, t, h); else if (f[0] === a.V) g.fillRect(x, f[1] === '1' ? y + h - t : y, w, t);
+    }
+    const label = w > 46 && h > 40, z = Math.min(w, h - (label ? 14 : 0)) * .8;
+    if (img) {
+      const q = Math.min(z / img.width, z / img.height) || 0, iw = img.width ? img.width * q : z, ih = img.height ? img.height * q : z;
+      g.drawImage(img, x + (w - iw) / 2, y + (h - (label ? 14 : 0) - ih) / 2, iw, ih);
+      if (label) text(P.a, x + w / 2, y + h - 11, 11, C.ink);
+    } else { const f = Math.min(14, h * .62, w / (P.a.length * .68)); if (f >= 5) text(P.a, x + w / 2, y + h / 2, f, D ? C.ink : P.c, 'center', 700); }
+    g.globalAlpha = 1;
   };
 
-  const slice = [], touch = new Map(), mark = (u, n) => touch.set(u + ',' + n, [u, n]);
+  /* De lo más lejano a lo más cercano */
+  const slice = [], touch = new Map(), faces = [];
   for (const k in d.cells) {
     const p = parse(k); if (!seen(p)) continue;
-    const dw = p[a.W] - a.w;
-    if (!dw) slice.push([p, d.cells[k]]); else if (Math.abs(dw) === 1) mark(p[a.U], p[a.V]);
-    if (dw === -1 && v.id === 'plan' && $('ghost').checked) frame(p[a.U], p[a.V], d.cells[k], .2);
+    if (p[a.W] === a.w) slice.push([p, d.cells[k]]); else if (Math.abs(p[a.W] - a.w) === 1) touch.set(p[a.U] + ',' + p[a.V], [p[a.U], p[a.V]]);
   }
-  for (const k in d.faces) { const p = parse(k); if (p.rest[0] === a.W && seen(p) && (p[a.W] === a.w || p[a.W] === a.w + 1)) mark(p[a.U], p[a.V]); }
-  for (const [u, n] of touch.values()) if (!d.cells[key(pos(a, u, n))]) { marks(u, n, false); marks(u, n, true); }
+  for (const k in d.faces) {
+    const p = parse(k); if (!seen(p)) continue;
+    if (p.rest[0] !== a.W) { if (p[a.W] === a.w) faces.push([p, p.rest[0], d.faces[k]]); }
+    else if (p[a.W] === a.w || p[a.W] === a.w + 1) touch.set(p[a.U] + ',' + p[a.V], [p[a.U], p[a.V]]);
+  }
+  const open = [...touch.values()].filter(([u, n]) => !d.cells[key(pos(a, u, n))]);
+  for (const [u, n] of open) backdrop(u, n);
   for (const [p, it] of slice) frame(p[a.U], p[a.V], it);
-  for (const k in d.faces) { const p = parse(k); if (p.rest[0] !== a.W && p[a.W] === a.w && seen(p)) edgeFace(p, p.rest[0], d.faces[k]); }
-  const ui = AX.indexOf(a.U), vi = AX.indexOf(a.V);
-  for (const k in d.devs) { const p = parse(k); if (p[a.W] === a.w && seen(p)) device(p[a.U], p[a.V], [+p.rest[ui], +p.rest[vi]], d.devs[k]); }
+  for (const k in d.devs) if (inSlice(devBox(k, d.devs[k]), a)) device(k, d.devs[k]);
+  for (const [p, f, it] of faces) if (PIECES[it.t].k !== 'door' && complete(it)) wallBack(p, f);
+  for (const door of [false, true]) for (const [p, f, it] of faces) if ((PIECES[it.t].k === 'door') === door) edgeFace(p, f, it);
+  if (v.id === 'cut' || $('ceil').checked) for (const [u, n] of open) front(u, n);
 
-  // Vista previa de lo que se va a colocar
-  const ghost = (L, k, it, bad) => {
+  /* Línea de corte de la otra vista, con la flecha hacia donde mira */
+  {
+    const mid = a.flip ? top(level) + s / 2 : cut.dir === 'x' ? top(cut.y) + s / 2 : X(cut.x) + s / 2, vert = !a.flip && cut.dir === 'y';
+    g.globalAlpha = .6; g.strokeStyle = g.fillStyle = C.hot; g.lineWidth = 1.5; g.setLineDash([14, 4, 3, 4]);
+    vert ? line(mid, 0, mid, H) : line(0, mid, W, mid); g.setLineDash([]); g.globalAlpha = 1;
+    const arrow = (x, y, dx, dy) => { g.beginPath(); g.moveTo(x + dx * 12, y + dy * 12); g.lineTo(x + dy * 7, y + dx * 7); g.lineTo(x - dy * 7, y - dx * 7); g.fill(); };
+    if (vert) { arrow(mid, 26, 1, 0); arrow(mid, H - 10, 1, 0); } else { const dy = a.flip ? 1 : -1; arrow(W - 14, mid, 0, dy); arrow(a.flip ? 74 : 40, mid, 0, dy); }
+  }
+
+  /* Vista previa de lo que se va a colocar */
+  const red = R => { g.fillStyle = '#d3202c55'; g.fillRect(...R); };
+  const ghost = (L, k, it) => {
     const p = parse(k), f = p.rest[0];
+    if (L === 'devs') {
+      const b = devBox(k, it); if (!inSlice(b, a)) return; device(k, it, .75);
+      if (clashes(k, it).length) red([X(b[a.U][0] / 4), Math.min(Y(b[a.V][0] / 4), Y(b[a.V][1] / 4)), (b[a.U][1] - b[a.U][0]) * s / 4, (b[a.V][1] - b[a.V][0]) * s / 4]); return;
+    }
     if (L === 'faces' && f === a.W) {
-      if (p[a.W] !== a.w && p[a.W] !== a.w + 1) return;
-      g.strokeStyle = PIECES[it.t].c; g.lineWidth = 3; g.setLineDash(p[a.W] === a.w ? [] : [6, 4]); g.strokeRect(...box(p[a.U], p[a.V], s * .2)); g.setLineDash([]); return;
+      const far = p[a.W] === a.w + (a.far === 'high' ? 1 : 0); if (p[a.W] !== a.w && p[a.W] !== a.w + 1) return;
+      g.strokeStyle = PIECES[it.t].c; g.lineWidth = 3; g.setLineDash(far ? [] : [6, 4]); g.strokeRect(...box(p[a.U], p[a.V], s * .2)); g.setLineDash([]); return;
     }
     if (p[a.W] !== a.w) return;
-    if (L === 'cells') frame(p[a.U], p[a.V], it, .55); else if (L === 'faces') edgeFace(p, f, it, .7); else device(p[a.U], p[a.V], [+p.rest[ui], +p.rest[vi]], it, .8);
-    if (bad) { g.fillStyle = '#d3202c55'; g.fillRect(...box(p[a.U], p[a.V], 2)); }
+    if (L === 'cells') frame(p[a.U], p[a.V], it, .55); else edgeFace(p, f, it, .7);
+    if (stamp && d[L][k]) red(box(p[a.U], p[a.V], 2));
   };
-  const mine = hover?.v === v ? hover : null, preview = {t: piece, s: Math.min(stage, PIECES[piece].st.length)};
+  const mine = hover?.v === v ? hover : null, preview = made();
   if (stamp && hover) {
     const at = stampAt(hover);
-    for (const [L, k, it] of placed(stamp, at)) ghost(L, k, it, !!d[L][k]);
+    for (const [L, k, it] of placed(stamp, at)) ghost(L, k, it);
     const sz = {x: stamp.size[0], y: stamp.size[1], z: stamp.size[2]};
     g.strokeStyle = C.hot; g.lineWidth = 2; g.setLineDash([7, 4]);
     g.strokeRect(X(at[a.U]), Math.min(Y(at[a.V]), Y(at[a.V] + sz[a.V])), sz[a.U] * s, sz[a.V] * s); g.setLineDash([]);
@@ -433,10 +533,10 @@ function render(v) {
     g.strokeStyle = C.hot; g.fillStyle = C.hot + '18'; g.lineWidth = 2; g.setLineDash(on ? [] : [4, 5]);
     const R = [X(p), Math.min(Y(m), Y(n + 1)), (q - p + 1) * s, (n - m + 1) * s]; g.fillRect(...R); g.strokeRect(...R); g.setLineDash([]);
   }
-  // Numeración de los ejes
-  g.fillStyle = C.mute; g.font = '12px system-ui'; const step = s < 26 ? 5 : 1;
-  g.textAlign = 'center'; g.textBaseline = 'top'; for (let u = u0; u <= u1; u++) if (u % step === 0 && X(u) + s / 2 > 60) g.fillText(u, X(u) + s / 2, 4);
-  g.textAlign = 'left'; g.textBaseline = 'middle'; for (let n = n0; n <= n1; n++) if (n % step === 0 && top(n) + s / 2 > 26) g.fillText(a.flip && s >= 40 ? 'Planta ' + n : n, 5, top(n) + s / 2);
+  /* Regla: numeración de los ejes */
+  const rule = a.flip ? 60 : 26, step = s < 26 ? 5 : 1; g.globalAlpha = .9; g.fillStyle = C.bg; g.fillRect(0, 0, W, 20); g.fillRect(0, 0, rule, H); g.globalAlpha = 1;
+  for (let u = u0; u <= u1; u++) if (u % step === 0 && X(u) + s / 2 > rule + 8) text(u, X(u) + s / 2, 11, 12, C.mute, 'center', 400);
+  for (let n = n0; n <= n1; n++) if (n % step === 0 && top(n) + s / 2 > 28) text(a.flip ? 'Planta ' + n : n, 5, top(n) + s / 2, 12, n === level && a.flip ? C.hot : C.mute, 'left', n === level && a.flip ? 600 : 400);
   v.where.textContent = mine ? what(mine) : v.id === 'plan' ? 'Norte arriba · casilla de 2 m' : cut.dir === 'x' ? 'Mirando al norte' : 'Mirando al este';
 }
 
@@ -452,6 +552,7 @@ async function useBlob(name, blob, keep) {
   if (!keep || idb) saved.add(name);
 }
 async function getIcon(name) {
+  try { icons.set(name, await loadImg('iconos/' + encodeURIComponent(name))); saved.add(name); return; } catch { /* no está en la carpeta iconos/ */ }
   const url = WIKI + ICON_DIR[name] + name;
   try {
     const r = await fetch(url, {referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(20000)});
@@ -497,11 +598,19 @@ function setTool(t) { tool = t; stamp = null; refresh(); }
 function setLevel(n) { level = Math.max(-99, Math.min(99, n)); refresh(); }
 function setPiece(id) { piece = id; stage = PIECES[id].st.length; stamp = null; if (tool !== 'rect' || PIECES[id].layer === 'dev' || PIECES[id].k === 'door') tool = 'paint'; renderPalette(); refresh(); }
 function renderPalette() {
-  const box = $('palette'), P = PIECES[piece], st = $('stage'); box.replaceChildren(); let g = '';
+  const box = $('palette'), P = PIECES[piece], st = $('stage'), q = $('find').value.trim().toLowerCase(), groups = new Map(); box.replaceChildren();
   for (const [id, p] of Object.entries(PIECES)) {
-    if (p.g !== g) box.append(el('h3', {textContent: g = p.g}));
-    box.append(pressed(btn('', () => setPiece(id), {className: 'piece', id: 'p-' + id}), id === piece)); box.lastChild.append(icon(p.ico ?? ITEMS[p.it].ico, p.c), p.n);
+    if (q && !(p.n + ' ' + ITEMS[p.it].n + ' ' + p.g).toLowerCase().includes(q)) continue;
+    if (!groups.has(p.g)) {
+      const d = el('details', {className: 'grp', open: !!q || ui.open.includes(p.g)}, el('summary', {textContent: p.g}));
+      d.ontoggle = () => { if (q || !d.isConnected) return; ui.open = ui.open.filter(n => n !== p.g).concat(d.open ? p.g : []); store.set('sbp.ui', ui); };
+      groups.set(p.g, d); box.append(d);
+    }
+    const b = pressed(btn('', () => setPiece(id), {className: 'piece', id: 'p-' + id}), id === piece); b.append(icon(p.ico ?? ITEMS[p.it].ico, p.c), p.n);
+    if (p.dim) b.title = `${p.dim.map(n => fmt(n / 2)).join(' × ')} m (ancho × fondo × alto)${p.aprox ? ', medida aproximada' : ''}. G gira.`;
+    groups.get(p.g).append(b);
   }
+  if (!groups.size) box.append(el('p', {className: 'note', textContent: 'Ninguna pieza coincide.'}));
   st.replaceChildren(...P.st.map((_, i) => el('option', {value: i + 1, textContent: i + 1 === P.st.length ? 'Completo' : `Fase ${i + 1} de ${P.st.length}`})).reverse());
   st.value = stage; st.disabled = P.st.length < 2;
 }
@@ -528,11 +637,15 @@ function open(d) {
   center(); save(); refresh(); renderSections();
 }
 function center() {
-  const b = extent(doc.data) ?? {x: [-1, 1], y: [-1, 1], z: [0, 2]};
-  for (const v of Object.values(views)) {
+  const b = extent(doc.data) ?? {x: [-1, 1], y: [-1, 1], z: [0, 2]}, linked = $('link').checked;
+  const fit = Object.values(views).map(v => {
     const a = axes(v), W = v.cv.clientWidth || 600, H = v.cv.clientHeight || 300, w = b[a.U][1] - b[a.U][0] + 1, h = b[a.V][1] - b[a.V][0] + 1;
-    v.s = Math.max(14, Math.min(72, W / (w + 2), H / (h + 1)));
-    v.ox = W / 2 - (b[a.U][0] + w / 2) * v.s; v.oy = H / 2 - (a.flip ? -1 : 1) * (b[a.V][0] + h / 2) * v.s;
+    return {v, a, W, H, w, h, s: Math.max(14, Math.min(96, (W - 60) / (w + 1), (H - 20) / (h + .6)))};
+  });
+  const s = Math.min(...fit.map(f => f.s));
+  for (const f of fit) {
+    const {v, a} = f; v.s = linked ? s : f.s;
+    v.ox = 30 + f.W / 2 - (b[a.U][0] + f.w / 2) * v.s; v.oy = 10 + f.H / 2 - (a.flip ? -1 : 1) * (b[a.V][0] + f.h / 2) * v.s;
   }
 }
 function renderDocs() {
@@ -553,7 +666,7 @@ function renderMats() {
   if (ore.length) box.append(el('h3', {textContent: 'Mena para los lingotes simples'}), table(ore));
   if (ing.steel) box.append(el('p', {className: 'note'}, icon(ORES.coal.ico, '#444'), 'El acero se funde aparte, con 3 partes de mena de hierro y 1 de carbón.'));
   if (unknown.length) box.append(el('p', {className: 'note', textContent: 'Sin coste en lingotes en la wiki: ' + unknown.join(', ') + '.'}));
-  box.append(el('p', {className: 'note', textContent: 'Costes de la wiki. En paredes y ventanas se cuenta el acabado de un solo lado.'}));
+  box.append(el('p', {className: 'note', textContent: 'Costes de la wiki. En paredes y ventanas se cuenta el acabado de un solo lado, y en las máquinas solo el kit.'}));
 }
 function renderSel() {
   $('selBox').hidden = !sel; if (!sel) return;
@@ -570,12 +683,15 @@ function renderBars() {
   document.querySelectorAll('[data-depth]').forEach(s => { const v = s.dataset.depth, a = axes(views[v]); s.title = 'Qué cara se usa al pulsar en el centro de una casilla'; s.replaceChildren(...['low', 'high'].map(d => pressed(btn(a[d], () => { depth[v] = d; refresh(); }), depth[v] === d))); });
   $('bUndo').disabled = !undo.length; $('bRedo').disabled = !redo.length;
   if (document.activeElement !== $('docName')) $('docName').value = doc.name;
-  $('docKind').textContent = doc.kind === 'seccion' ? 'Editando una sección' : 'Plano de base'; $('docKind').classList.toggle('sec', doc.kind === 'seccion');
+  $('docKind').textContent = doc.kind === 'seccion' ? 'Editando una sección' : ''; $('docKind').classList.toggle('sec', doc.kind === 'seccion');
 }
 function refresh() { renderBars(); renderSel(); renderMats(); draw(); }
 
 $('stage').onchange = () => { stage = +$('stage').value; draw(); };
-$('ghost').onchange = draw;
+$('ceil').onchange = draw; $('find').oninput = renderPalette;
+$('link').onchange = () => { sync(views.plan); draw(); };
+const zoomBy = f => { const v = views.plan; zoom(v, v.cv.clientWidth / 2, v.cv.clientHeight / 2, f); if ($('link').checked) sync(v); draw(); };
+$('zIn').onclick = () => zoomBy(1.25); $('zOut').onclick = () => zoomBy(.8); $('zFit').onclick = () => { center(); draw(); };
 $('lvUp').onclick = () => setLevel(level + 1); $('lvDown').onclick = () => setLevel(level - 1);
 const moveCut = n => { cut[cut.dir === 'x' ? 'y' : 'x'] += n; refresh(); };
 $('ctUp').onclick = () => moveCut(1); $('ctDown').onclick = () => moveCut(-1);
@@ -593,10 +709,41 @@ $('bSaveSec').onclick = () => {
 $('bDocs').onclick = () => { renderDocs(); $('dDocs').showModal(); }; $('bCloseDocs').onclick = () => $('dDocs').close();
 $('bNew').onclick = () => { open(addDoc(makeDoc('base', 'Base nueva'))); $('dDocs').close(); $('docName').select(); };
 $('bIco').onclick = loadIcons; $('bIcoFiles').onclick = () => $('fIco').click();
-$('fIco').onchange = async e => { let n = 0; for (const f of e.target.files) { const k = NAMES.find(q => q.replace(/\.\w+$/, '').toLowerCase() === f.name.replace(/\.\w+$/, '').toLowerCase()); if (k) try { await useBlob(k, f, true); n++; } catch {} } e.target.value = ''; showIcons(); toast(`Iconos cargados: ${n}.`); };
+/* Admite los nombres de la wiki con sus variantes: «32px-ItemKitTank.png», «StructureTank.webp», «ItemKitTank (1).png». */
+const stem = n => decodeURI(n.replace(/%(?![0-9a-f]{2})/gi, '%25')).replace(/\.\w+$/, '').replace(/^\d+px-/i, '').replace(/ ?\(\d+\)$/, '').replace(/[ _-]/g, '').toLowerCase();
+const loose = n => stem(n).replace(/^(item|structure)(kit)?/, '');
+async function loadIconFiles(files) {
+  const other = []; let n = 0;
+  const exact = f => NAMES.find(q => stem(q) === stem(f.name));
+  for (const f of [...files].sort((a, b) => !!exact(a) - !!exact(b))) { // los nombres exactos, al final, tienen prioridad
+    const ks = exact(f) ? [exact(f)] : NAMES.filter(q => loose(q) === loose(f.name));
+    try { if (!ks.length) throw 0; for (const k of ks) await useBlob(k, f, true); n++; } catch { other.push(f.name); }
+  }
+  renderPalette(); renderMats(); showIcons();
+  toast(`Iconos cargados: ${n}.` + (other.length ? ` Sin usar: ${other.slice(0, 4).join(', ')}${other.length > 4 ? ` y ${other.length - 4} más` : ''}.` : ''));
+}
+$('fIco').onchange = async e => { await loadIconFiles(e.target.files); e.target.value = ''; };
+
+/* ---------- Barras laterales ---------- */
+function applyUi() {
+  const b = document.body; b.style.setProperty('--lw', ui.l + 'px'); b.style.setProperty('--rw', ui.r + 'px');
+  if (ui.hl) b.style.removeProperty('--lw'); if (ui.hr) b.style.removeProperty('--rw');
+  b.classList.toggle('noL', ui.hl); b.classList.toggle('noR', ui.hr);
+  pressed($('bLeft'), !ui.hl); pressed($('bRight'), !ui.hr);
+  $('vPlan').style.flexGrow = ui.split; $('vCut').style.flexGrow = 1 - ui.split; store.set('sbp.ui', ui); draw();
+}
+function toggleSide(k) { ui['h' + k] = !ui['h' + k]; applyUi(); }
+$('bLeft').onclick = () => toggleSide('l'); $('bRight').onclick = () => toggleSide('r');
+for (const [id, k] of [['gripL', 'l'], ['gripR', 'r']]) {
+  const g = $(id), set = w => { ui['h' + k] = w < 110; if (w >= 110) ui[k] = Math.round(Math.min(560, innerWidth * .4, Math.max(170, w))); applyUi(); };
+  g.onpointerdown = e => { g.setPointerCapture(e.pointerId); const x0 = e.clientX; g.onpointermove = q => { if (Math.abs(q.clientX - x0) > 3) set(k === 'l' ? q.clientX - 3 : innerWidth - q.clientX - 3); }; };
+  g.onpointerup = g.onpointercancel = () => g.onpointermove = null;
+  g.ondblclick = () => toggleSide(k);
+  g.onkeydown = e => { const dx = {ArrowLeft: -16, ArrowRight: 16}[e.key]; if (dx) { e.preventDefault(); set((ui['h' + k] ? 100 : ui[k]) + (k === 'l' ? dx : -dx)); } else if (e.key === 'Enter') toggleSide(k); };
+}
 $('split').onpointerdown = e => {
   $('split').setPointerCapture(e.pointerId); const m = document.querySelector('main').getBoundingClientRect();
-  $('split').onpointermove = q => { const f = Math.min(.85, Math.max(.15, (q.clientY - m.top) / m.height)); $('vPlan').style.flexGrow = f; $('vCut').style.flexGrow = 1 - f; draw(); };
+  $('split').onpointermove = q => { const f = Math.min(.85, Math.max(.15, (q.clientY - m.top) / m.height)); ui.split = f; applyUi(); };
 };
 $('split').onpointerup = () => $('split').onpointermove = null;
 new ResizeObserver(draw).observe($('cPlan')); new ResizeObserver(draw).observe($('cCut'));
@@ -604,7 +751,7 @@ new ResizeObserver(draw).observe($('cPlan')); new ResizeObserver(draw).observe($
 /* ---------- Arranque ---------- */
 lib = (Array.isArray(store.get('sbp.lib')) ? store.get('sbp.lib') : []).filter(d => d?.id && d.data).map(d => ({...d, data: clean(d.data).data}));
 if (!lib.length) { addDoc(makeDoc('base', 'Mi base')); addDoc(makeDoc('seccion', 'Airlock (ejemplo)', clone(AIRLOCK))); }
-renderPalette();
+applyUi(); renderPalette();
 open(lib.find(d => d.id === store.get('sbp.active')) ?? lib.find(d => d.kind === 'base') ?? addDoc(makeDoc('base', 'Mi base')));
 navigator.storage?.persist?.();
 (async () => {

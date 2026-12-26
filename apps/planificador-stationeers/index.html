@@ -15,7 +15,12 @@
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 html,body{height:100%;margin:0}
-body{background:var(--bg);color:var(--ink);font:14px/1.4 var(--ui);display:grid;grid-template:auto 1fr / 264px minmax(0,1fr) 272px;gap:1px}
+body{background:var(--bg);color:var(--ink);font:14px/1.4 var(--ui);display:grid;grid-template:auto minmax(0,1fr) / var(--lw,264px) 7px minmax(0,1fr) 7px var(--rw,272px)}
+body.noL{--lw:0px}body.noR{--rw:0px}
+body.noL #left,body.noR #right{display:none}
+header{grid-area:1/1/2/-1}#left{grid-area:2/1}#gripL{grid-area:2/2}main{grid-area:2/3}#gripR{grid-area:2/4}#right{grid-area:2/5}
+.grip{cursor:col-resize;background:var(--line);touch-action:none}
+.grip:hover,.grip:focus-visible,#split:hover{background:var(--hot)}
 button,input,select{font:inherit;color:inherit}
 button{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:5px 10px;cursor:pointer;white-space:nowrap}
 button:hover:not(:disabled){border-color:var(--mute)}
@@ -24,14 +29,17 @@ button[aria-pressed=true]{background:var(--hot-bg);border-color:var(--hot)}
 button.quiet{border-color:transparent;background:none}
 :focus-visible{outline:2px solid var(--hot);outline-offset:1px}
 input,select{background:var(--sheet);border:1px solid var(--line);border-radius:6px;padding:4px 7px;min-width:0}
-header{grid-column:1/-1;background:var(--panel);display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 12px}
+header{border-bottom:1px solid var(--line);background:var(--panel);display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 12px}
 header .sp{flex:1}
-#docName{font-weight:600;width:200px}
+#docName{font-weight:600;width:160px}
+.kind:empty{display:none}
 .kind{color:var(--mute)}
 .kind.sec{color:var(--hot);font-weight:600}
 aside{background:var(--panel);overflow:auto;padding:12px;min-height:0}
 h2{font-size:14px;margin:0 0 8px}
 h2:not(:first-child){margin-top:20px}
+details.grp>summary{font-size:13px;font-weight:600;padding:6px 0;color:var(--mute)}
+#find{width:100%;margin:8px 0 2px}
 h3{font-size:12px;font-weight:600;color:var(--mute);margin:12px 0 4px}
 .piece{display:flex;align-items:center;gap:8px;width:100%;text-align:left;border-color:transparent;padding:3px 6px;white-space:normal}
 .ico{width:28px;height:28px;flex:none;display:block;object-fit:contain}
@@ -42,7 +50,7 @@ main{display:flex;flex-direction:column;min-height:0;min-width:0}
 .view{flex:1 1 0;min-height:120px;display:flex;flex-direction:column;background:var(--sheet)}
 .vbar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:6px 10px;background:var(--panel);border-bottom:1px solid var(--line)}
 .vbar b{font-size:14px}
-.vbar .where{margin-left:auto;color:var(--mute);font-size:13px;font-variant-numeric:tabular-nums}
+.vbar .where{margin-left:auto;text-align:right;color:var(--mute);font-size:13px;font-variant-numeric:tabular-nums}
 .seg{display:inline-flex}
 .seg button{border-radius:0;margin-left:-1px;padding:3px 9px}
 .seg button:first-child{border-radius:6px 0 0 6px}.seg button:last-child{border-radius:0 6px 6px 0}
@@ -71,14 +79,14 @@ summary{cursor:pointer}
 @media (max-width:900px){
  .seg{flex-wrap:wrap}
  html,body{height:auto}
- body{grid-template:auto auto auto auto / minmax(0,1fr)}
- main{order:1;height:86vh}header{order:0}aside{order:2;overflow:visible}
+ body{display:block}.grip{display:none}main{height:86vh}aside{overflow:visible}
  .vbar .where{margin-left:0}
 }
 </style>
 </head>
 <body>
 <header>
+  <button id="bLeft" title="Mostrar u ocultar la barra izquierda ([)">Piezas</button>
   <button id="bDocs">Planos…</button>
   <input id="docName" aria-label="Nombre del plano" maxlength="80">
   <span id="docKind" class="kind"></span>
@@ -88,24 +96,29 @@ summary{cursor:pointer}
   <span class="sp"></span>
   <button id="bImport">Importar archivo</button>
   <button id="bExport">Exportar plano</button>
+  <button id="bRight" title="Mostrar u ocultar la barra derecha (])">Detalles</button>
   <input type="file" id="fImport" accept=".json,application/json" multiple hidden>
 </header>
 
 <aside id="left">
   <h2>Piezas</h2>
   <div class="row"><label for="stage">Compleción</label><select id="stage"></select></div>
+  <input id="find" type="search" placeholder="Buscar pieza" aria-label="Buscar pieza">
   <div id="palette"></div>
   <h2>Secciones guardadas</h2>
   <p class="note" id="secHelp">Selecciona una zona y guárdala para reutilizarla en cualquier plano.</p>
   <div id="sections"></div>
 </aside>
+<div id="gripL" class="grip" role="separator" aria-orientation="vertical" aria-label="Ancho de la barra izquierda" tabindex="0" title="Arrastra para cambiar el ancho. Doble clic: ocultar"></div>
 
 <main>
   <section class="view" id="vPlan" aria-label="Planta">
     <div class="vbar"><b>Planta</b>
       <button id="lvDown" aria-label="Bajar una planta" title="AvPág">−</button><span class="num" id="lv"></span><button id="lvUp" aria-label="Subir una planta" title="RePág">+</button>
       <span class="seg" data-depth="plan" role="group" aria-label="Cara al pulsar en el centro"></span>
-      <label><input type="checkbox" id="ghost" checked> Ver planta inferior</label>
+      <label><input type="checkbox" id="ceil" checked> Ver techo</label>
+      <span class="seg" role="group" aria-label="Zoom"><button id="zOut" aria-label="Alejar">−</button><button id="zFit" title="Ajustar al plano">Ajustar</button><button id="zIn" aria-label="Acercar">+</button></span>
+      <label title="Al editar en una vista, la otra salta a ese punto. Comparten el zoom."><input type="checkbox" id="link" checked> Vistas enlazadas</label>
       <span class="where" id="wPlan"></span></div>
     <canvas id="cPlan"></canvas>
   </section>
@@ -119,6 +132,7 @@ summary{cursor:pointer}
     <canvas id="cCut"></canvas>
   </section>
 </main>
+<div id="gripR" class="grip" role="separator" aria-orientation="vertical" aria-label="Ancho de la barra derecha" tabindex="0" title="Arrastra para cambiar el ancho. Doble clic: ocultar"></div>
 
 <aside id="right">
   <div id="selBox" hidden>
@@ -129,24 +143,29 @@ summary{cursor:pointer}
   </div>
   <h2>Cómo leer el plano</h2>
   <div class="key">
-    <svg viewBox="0 0 28 28"><rect x="2" y="2" width="24" height="24" fill="#6f8496" stroke="#3f505e"/><path d="M2 2 26 26M26 2 2 26" stroke="#3f505e"/></svg><span>Frame completo (bloque relleno)</span>
-    <svg viewBox="0 0 28 28"><rect x="2" y="2" width="24" height="24" fill="#6f849644" stroke="#6f8496" stroke-dasharray="4 3"/></svg><span>Frame a medias: deja pasar gas</span>
-    <svg viewBox="0 0 28 28"><path d="M4 2V26" stroke="currentColor" stroke-width="5"/></svg><span>Wall en una cara</span>
-    <svg viewBox="0 0 28 28"><path d="M2 14H26" stroke="#e09a1f" stroke-width="7"/><path d="M14 9V19" stroke="#5c3a00" stroke-width="2"/></svg><span>Puerta en una cara</span>
-    <svg viewBox="0 0 28 28"><rect x="1" y="1" width="26" height="26" fill="none" stroke="#8888"/><rect x="17" y="3" width="8" height="8" fill="#6f8496"/><rect x="3" y="17" width="8" height="8" fill="#6f8496"/></svg><span>Marca de arriba: techo. Marca de abajo: suelo. Rellena si es frame</span>
-    <svg viewBox="0 0 28 28"><rect x="1" y="1" width="26" height="26" fill="none" stroke="#8888"/><rect x="17.500" y="3.500" width="7" height="7" fill="none" stroke="currentColor" stroke-width="2"/></svg><span>Marca hueca: es un wall</span>
+    <svg viewBox="0 0 28 28"><defs><pattern id="h" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d="M0 0V6" stroke="#3f505e" stroke-width="2"/></pattern></defs><rect x="2" y="2" width="24" height="24" fill="#6f8496"/><rect x="2" y="2" width="24" height="24" fill="url(#h)" stroke="currentColor" stroke-width="2"/></svg><span>Frame completo, cortado por la vista</span>
+    <svg viewBox="0 0 28 28"><rect x="3" y="3" width="22" height="22" fill="#6f849633" stroke="#6f8496" stroke-width="2" stroke-dasharray="4 3"/></svg><span>Frame a medias: deja pasar gas</span>
+    <svg viewBox="0 0 28 28"><path d="M0 14H28" stroke="currentColor" stroke-width="8"/><path d="M1 14H27" stroke="#b0683f" stroke-width="5"/></svg><span>Pared. El color indica el tipo</span>
+    <svg viewBox="0 0 28 28"><path d="M0 10H28M0 18H28" stroke="currentColor" stroke-width="1.500"/><path d="M0 14H28" stroke="#2f9fc4" stroke-width="3"/></svg><span>Ventana</span>
+    <svg viewBox="0 0 28 28"><path d="M2 7V21M26 7V21" stroke="currentColor" stroke-width="4"/><path d="M4 14H12M16 14H24" stroke="#e09a1f" stroke-width="5"/></svg><span>Puerta: hueco con dos hojas</span>
+    <svg viewBox="0 0 28 28"><rect x="1" y="1" width="26" height="26" fill="#6f849630" stroke="#8886"/></svg><span>Suelo de frame (tono liso)</span>
+    <svg viewBox="0 0 28 28"><rect x="1" y="1" width="26" height="26" fill="none" stroke="#8886"/><path d="M1 10H27M1 19H27" stroke="#b0683f" stroke-width="1.500"/></svg><span>Suelo de pared (rayado)</span>
+    <svg viewBox="0 0 28 28"><rect x="3" y="3" width="22" height="22" fill="none" stroke="#8886"/><rect x="14" y="4" width="10" height="10" fill="#6f8496"/></svg><span>Esquina rellena: techo de frame. Hueca: techo de pared</span>
+    <svg viewBox="0 0 28 28"><rect x="3" y="6" width="22" height="16" fill="none" stroke="#24828f" stroke-width="2"/><path d="M3 22H25" stroke="#24828f" stroke-width="5"/></svg><span>Máquina. El lado grueso es el frente</span>
+    <svg viewBox="0 0 28 28"><path d="M2 20H26" stroke="#b4481a" stroke-width="2" stroke-dasharray="8 3 2 3"/><path d="M14 6 9 15H19Z" fill="#b4481a"/></svg><span>Línea de corte. La flecha dice hacia dónde mira</span>
   </div>
   <h2>Materiales</h2>
   <div id="mats"></div>
   <h2>Iconos de la wiki</h2>
   <p class="note" id="icoState" aria-live="polite"></p>
   <div class="row"><button id="bIco">Descargar los que faltan</button><button id="bIcoFiles">Cargar desde archivos</button></div>
+  <p class="note">Si ya los tienes descargados, pulsa «Cargar desde archivos» y selecciónalos todos, o suéltalos sobre la página. Quedan guardados en este navegador.</p>
   <details id="icoMiss" class="note" hidden><summary>Iconos que faltan</summary>
     <p>La wiki puede pedir una comprobación antes de servir imágenes. Abre uno de estos enlaces, espera a que cargue y vuelve a pulsar «Descargar los que faltan». Si sigue sin funcionar, guarda las imágenes con su nombre original y usa «Cargar desde archivos».</p>
     <div id="icoList"></div></details>
   <input type="file" id="fIco" accept="image/*" multiple hidden>
   <h2>Atajos</h2>
-  <p class="note">Rueda: zoom. Espacio y arrastrar, o botón central: mover la vista. Botón derecho: borrar. Mayús: usar la otra cara (techo o suelo). G: girar una sección. Re Pág y Av Pág: cambiar de planta.</p>
+  <p class="note">Rueda: zoom. Espacio y arrastrar, o botón central: mover la vista. Botón derecho: borrar. Mayús: usar la otra cara (techo o suelo). G: girar una sección o una máquina. [ y ]: ocultar las barras. Re Pág y Av Pág: cambiar de planta.</p>
 </aside>
 
 <dialog id="dDocs"><h2>Tus planos</h2><div id="docs"></div>
