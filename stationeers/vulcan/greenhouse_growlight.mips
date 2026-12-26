@@ -1,0 +1,18 @@
+# --- This controls the growlight ---
+# requires a housing
+
+define DAY 450    # light time in secs for the plants
+define NIGHT 300 # dark time in secs
+
+alias LIGHT d0    # growlight device
+
+start:
+yield
+
+s LIGHT On 1
+sleep DAY
+
+s LIGHT On 0
+sleep NIGHT
+
+j start

@@ -1,0 +1,44 @@
+# --- Capture gas at night --
+
+define MAX_TEMP 150             #max temp in Celssius
+define MAX_PIPE_PRESSURE 5000   #in kPa
+
+
+define KELVIN 273.15
+
+alias SENSOR    d0
+alias VENT      d1
+
+# -- if there are any filters in the line define them
+# alias FILTER_CO d2
+# alias FILTER_Pol d3
+
+
+alias max_temp  r1
+alias temp      r2
+alias press     r3
+
+add max_temp MAX_TEMP KELVIN
+
+start:
+yield
+
+l temp SENSOR Temperature
+slt temp temp max_temp
+
+l press VENT PressureOutput
+slt press press MAX_PIPE_PRESSURE
+
+and press press temp
+
+s VENT On press
+
+# -- if any FILTER is in the line process them
+#
+# s FILTER_CO Mode  press
+# s FILTER_Pol Mode press
+#
+# ....
+
+j start
+

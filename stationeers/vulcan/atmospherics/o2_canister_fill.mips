@@ -1,0 +1,46 @@
+# -- filling a canister connected to a filter --
+#
+# This IC goes in the filter
+#
+# needs a sensor in the room
+#
+#
+
+
+efine RATIO_O2_MIN 0.3        # min O2 ratio to keep in the room
+define ROOM_MIN_PRESS 30       # min room pressure in kPa
+defime MAX_CANISTER_PRESS 5000 # max canister pressure in kPa
+
+alias FILTER db
+alias SENSOR d1
+
+
+alias temp              r0
+
+alias o2_ratio          r1
+alias ok_ratio          r2
+
+alias press        r3
+alias ok_press          r4
+alias canister_press    r5
+
+start:
+yield
+
+l press SENSOR Pressure
+l o2_ratio SENSOR RatioOxygen
+
+# ........ check if the room conditions are optimal
+sgt ok_ratio o2_ratio RATIO_O2_MIN
+sgt ok_press press ROOM_MIN_PRESS
+and ok_ratio ok_ratio ok_press
+
+# ........ check if the canister is full
+l press FILTER PressureOutput2
+slt ok_press press MAX_CANISTER_PRESS
+
+and ok_ratio ok_ratio ok_press
+
+s FILTER Mode ok_ratio # active - 1  or idle - 0
+
+j start
