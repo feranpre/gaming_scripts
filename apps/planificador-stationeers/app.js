@@ -114,6 +114,19 @@ function lineCells(keys = Object.keys(doc.data.lines)) {
 /* Máquinas: medidas en casillas de 0,5 m según su giro, y volumen que ocupan. */
 const dimOf = it => { const [w, d, h] = PIECES[it.t].dim; return it.r % 2 ? {x: d, y: w, z: h} : {x: w, y: d, z: h}; };
 function devBox(k, it) { const p = parse(k), m = dimOf(it), o = {}; AX.forEach((a, i) => { const n = p[a] * 4 + +p.rest[i]; o[a] = [n, n + m[a]]; }); return o; }
+/* Conexiones de una máquina colocada: casilla del borde (in), casilla de fuera (out), eje y sentido del lado. */
+const PORT = {o: ['objetos', '#8b9096'], g: ['gas', '#eab308'], l: ['líquido', '#2f7fe0'], p: ['corriente', '#d9480f'], d: ['datos', '#8b3fd1'], x: ['corriente y datos', '#d9480f']};
+function portsOf(k, it) {
+  const P = PIECES[it.t], b = devBox(k, it), [w, d] = P.dim;
+  return (P.ports ?? '').split(' ').filter(Boolean).map(t => {
+    const i = +t[3]; let [x, y] = {W: [0, i], E: [w - 1, i], N: [i, 0], S: [i, d - 1]}[t[2]], side = 'NESW'.indexOf(t[2]), W = w, H = d;
+    for (let n = it.r ?? 0; n--;) { [x, y, W, H] = [H - 1 - y, x, H, W]; side = (side + 1) % 4; }
+    const inn = {x: b.x[0] + x, y: b.y[0] + y, z: b.z[0]}, axis = side % 2 ? 'x' : 'y', dir = side === 1 || side === 2 ? 1 : -1;
+    const kind = 'pdx'.includes(t[0]) ? 'e' : t[0], out = mod(inn, axis, inn[axis] + dir);
+    return {type: t[0], io: t[1], kind, axis, dir, in: inn, out, link: lineKey(dir > 0 ? inn : out, axis, kind)};
+  });
+}
+const portName = q => ({'>': 'entrada de ', '<': 'salida de ', '.': ''}[q.io]) + PORT[q.type][0];
 const smallKey = q => [...AX.map(a => Math.floor(q[a] / 4)), ...AX.map(a => q[a] - Math.floor(q[a] / 4) * 4)].join();
 const inSlice = (b, a) => b[a.W][0] < a.w * 4 + 4 && b[a.W][1] > a.w * 4;
 const clashes = (k, it) => { const b = devBox(k, it); return Object.keys(doc.data.devs).filter(q => { const c = devBox(q, doc.data.devs[q]); return AX.every(a => b[a][0] < c[a][1] && c[a][0] < b[a][1]); }); };
@@ -223,8 +236,22 @@ function lineAt(t) {
   }
   return best;
 }
-/* Casilla de 0,5 m bajo el cursor. Si ya pasa por ahí una línea del mismo tipo, se engancha a su altura. */
+/* Punto del borde de la máquina donde está la conexión, en pantalla. */
+function portXY(v, a, q) {
+  const at = x => (q.in[x] + .5 + (x === q.axis ? q.dir * .5 : 0)) / 4;
+  return [px(v, at(a.U)), py(v, a, at(a.V))];
+}
+function portAt(t, kind, R = Math.max(9, t.v.s * .13)) {
+  let best = null;
+  for (const k in doc.data.devs) if (inSlice(devBox(k, doc.data.devs[k]), t.a)) for (const q of portsOf(k, doc.data.devs[k])) {
+    if (q.axis === t.a.W || kind && q.kind !== kind) continue;
+    const [x, y] = portXY(t.v, t.a, q), d = Math.hypot(x - t.mx, y - t.my); if (d < R) { R = d; best = q; }
+  }
+  return best;
+}
+/* Casilla de 0,5 m bajo el cursor. Cerca de una conexión del mismo tipo, se engancha a ella. Si ya pasa por ahí una línea del mismo tipo, se engancha a su altura. */
 function lineNode(t) {
+  const port = portAt(t, PIECES[piece].k); if (port) return {...port.out, hit: true, port};
   const kind = PIECES[piece].k, u = Math.floor(t.at[t.a.U]), n = Math.floor(t.at[t.a.V]), lo = t.a.w * 4;
   const used = new Set(); for (const k in doc.data.lines) if (k.endsWith(kind)) for (const q of lineEnds(k)) used.add(nodeId(q, ''));
   const base = pos(t.a, u, n, lo + (t.high ? 3 : 0));
@@ -234,6 +261,10 @@ function lineNode(t) {
 /* Recorrido en L entre dos casillas; si la última es de otra línea a otra altura, sube o baja hasta ella. */
 function lineRoute(a, from, to, first) {
   const kind = PIECES[piece].k, keys = []; let q = {x: from.x, y: from.y, z: from.z};
+  if (from.port && from.port.link === to.port?.link) return keys;
+  // Se sale de frente de la conexión de origen, o se llega de frente a la de destino.
+  if (from.port) { keys.push(from.port.link); first = from.port.axis; } else if (to.port) first = to.port.axis === a.U ? a.V : a.U;
+  if (to.port) keys.push(to.port.link);
   for (const ax of [...(first === a.V ? [a.V, a.U] : [a.U, a.V]), ...(to.hit ? [a.W] : [])])
     while (q[ax] !== to[ax]) { const up = to[ax] > q[ax], n = mod(q, ax, q[ax] + (up ? 1 : -1)); keys.push(lineKey(up ? q : n, ax, kind)); q = n; }
   return keys;
@@ -245,6 +276,7 @@ function what(t) {
   if (c) r.push(PIECES[c.t].n + (c.s < PIECES[c.t].st.length ? ` (fase ${c.s})` : ''));
   if (PIECES[piece].layer === 'face' || f) r.push(SIDE[t.axis][+t.hi] + ': ' + (f ? PIECES[f.t].n : 'libre'));
   const dv = devAt(t); if (dv) r.push(PIECES[d.devs[dv].t].n);
+  const pt = $('seeC').checked && portAt(t); if (pt) { r.length = 0; r.push(...(dv ? [PIECES[d.devs[dv].t].n] : []), portName(pt), pt.type === 'o' ? '' : d.lines[pt.link] ? 'conectada' : 'libre'); return r.filter(Boolean).join(' · '); }
   const ln = lineAt(t);
   if (ln) { const it = d.lines[ln], P = PIECES[it.t], n = lineCells(network(ln)).size; r.length = 0; r.push(P.n + (P.info ? `, ${P.info}` : ''), `línea de ${fmt(n / 2)} m`, it.p === undefined ? 'sin pintar' : PAINTS[it.p][0].toLowerCase()); }
   return r.join(' · ');
@@ -331,7 +363,7 @@ function copySel(move) {
 }
 
 /* ---------- Entrada ---------- */
-let space = false; const touches = new Map(); let pinch = null;
+let space = false; const touches = new Map(); let pinch = null; const wheel = {t: 0, mouse: false};
 function local(v, e) { const r = v.cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
 function zoom(v, x, y, f) { const s = Math.min(160, Math.max(12, v.s * f)), k = s / v.s; v.ox = x - (x - v.ox) * k; v.oy = y - (y - v.oy) * k; v.s = s; }
 /* Vistas enlazadas: mismo zoom, y con el corte oeste–este también las mismas columnas. */
@@ -350,14 +382,25 @@ function cancelDrag() { if (!drag) return; if (before !== null) { doc.data = JSO
 for (const v of Object.values(views)) {
   const c = v.cv;
   c.addEventListener('contextmenu', e => e.preventDefault());
-  c.addEventListener('wheel', e => { e.preventDefault(); const [x, y] = local(v, e); zoom(v, x, y, Math.exp(-Math.max(-120, Math.min(120, e.deltaY)) * (e.deltaMode ? .04 : .0015))); sync(v); draw(); }, {passive: false});
+  c.addEventListener('wheel', e => {
+    e.preventDefault(); const [x, y] = local(v, e), now = e.timeStamp;
+    // Una rueda de ratón avanza a saltos de 120 sin desplazamiento lateral; un panel táctil, poco a poco. Se decide al empezar el gesto.
+    if (now - wheel.t > 250) wheel.mouse = e.deltaMode > 0 || !e.deltaX && !!e.wheelDeltaY && e.wheelDeltaY % 120 === 0;
+    wheel.t = now;
+    if (e.ctrlKey) zoom(v, x, y, Math.exp(-Math.max(-30, Math.min(30, e.deltaY)) * .01)); // pellizco
+    else if (wheel.mouse && !e.shiftKey) zoom(v, x, y, Math.exp(-Math.max(-120, Math.min(120, e.deltaY * (e.deltaMode ? 30 : 1))) * .0015));
+    else { v.ox -= e.deltaX || (e.shiftKey ? e.deltaY : 0); v.oy -= e.shiftKey ? 0 : e.deltaY; }
+    sync(v); draw();
+  }, {passive: false});
+  // Pellizco en Safari
+  let g0 = 1; c.addEventListener('gesturestart', e => { e.preventDefault(); g0 = 1; });
+  c.addEventListener('gesturechange', e => { e.preventDefault(); const [x, y] = local(v, e); zoom(v, x, y, e.scale / g0); g0 = e.scale; sync(v); draw(); });
   c.addEventListener('pointerdown', e => {
     const [x, y] = local(v, e); c.setPointerCapture(e.pointerId);
     if (e.pointerType === 'touch') { touches.set(e.pointerId, [x, y]); if (touches.size === 2) { cancelDrag(); pinch = null; return refresh(); } if (touches.size > 2) return; }
     if (drag) return;
     const t = target(v, x, y, e.shiftKey); hover = t;
-    if (e.button === 1 || space) { e.preventDefault(); drag = {v, mode: 'pan', x, y}; return; }
-    if (e.button === 2) { if (stamp) { stamp = null; return refresh(); } begin(); drag = {v, mode: 'erase', x, y}; erase(t); return draw(); }
+    if (e.button === 1 || e.button === 2 || space) { e.preventDefault(); drag = {v, mode: 'pan', x, y, x0: x, y0: y, right: e.button === 2}; c.style.cursor = 'grabbing'; return; }
     if (e.button) return;
     if (stamp) return placeStamp(t);
     if (tool === 'cut') { if (v.id === 'plan') { drag = {v, mode: 'cut'}; cut.x = t.p.x; cut.y = t.p.y; } else setLevel(t.p.z); return refresh(); }
@@ -399,6 +442,8 @@ for (const v of Object.values(views)) {
   const up = e => {
     touches.delete(e.pointerId); if (touches.size < 2) pinch = null;
     if (!drag || drag.v !== v) return;
+    c.style.cursor = '';
+    if (drag.right && stamp && Math.hypot(drag.x - drag.x0, drag.y - drag.y0) < 4) stamp = null; // clic derecho sin arrastrar
     if (e.type === 'pointercancel') { cancelDrag(); return refresh(); }
     if (drag.mode === 'rect') for (const [L, k] of rectKeys(drag.from, drag.to)) put(L, k);
     if (drag.mode === 'line') {
@@ -416,7 +461,7 @@ for (const v of Object.values(views)) {
 }
 const typing = e => e.target.matches('input:not([type=checkbox]),select,textarea') || $('dDocs').open;
 addEventListener('keydown', e => {
-  if (typing(e)) return;
+  if (typing(e) || e.defaultPrevented) return;
   const k = e.key.toLowerCase();
   if (e.ctrlKey || e.metaKey) {
     if (k === 'z') { e.preventDefault(); e.shiftKey ? travel(redo, undo) : travel(undo, redo); }
@@ -425,6 +470,9 @@ addEventListener('keydown', e => {
     else if (k === 'x' && sel) { e.preventDefault(); copySel(true); }
     return;
   }
+  const arrow = {arrowleft: [1, 0], arrowright: [-1, 0], arrowup: [0, 1], arrowdown: [0, -1]}[k], v = hover?.v ?? views.plan;
+  if (arrow) { e.preventDefault(); const n = Math.max(40, v.s); v.ox += arrow[0] * n; v.oy += arrow[1] * n; sync(v); return draw(); }
+  if ('+=-_'.includes(k)) { e.preventDefault(); zoom(v, v.cv.clientWidth / 2, v.cv.clientHeight / 2, '+='.includes(k) ? 1.2 : 1 / 1.2); sync(v); return draw(); }
   if (e.code === 'Space' && !e.target.closest('button')) { e.preventDefault(); space = true; }
   else if (k === 'escape') { if (stamp?.once) toast('Movimiento cancelado. Con Ctrl+Z recuperas las piezas.'); stamp ? stamp = null : sel = null; refresh(); }
   else if (k === 'g' && (stamp || PIECES[piece].dim)) { if (stamp) stamp = rotate(stamp); else { rot = (rot + 1) % 4; hover = null; } draw(); }
@@ -556,6 +604,23 @@ function render(v) {
     g.globalAlpha = 1;
   };
 
+  /* Conexiones: flecha que entra o sale, rombo si no tiene sentido fijo, y punto para corriente y datos. */
+  const ports = (k, it, alpha = 1) => {
+    const R = Math.max(3.5, Math.min(8, s * .062));
+    for (const q of portsOf(k, it)) {
+      const facing = q.axis === a.W; if (facing && (q.dir > 0) === (a.far === 'high')) continue; // detrás de la máquina
+      const [x, y] = portXY(v, a, q), col = PORT[q.type][1], on = !!d.lines[q.link], io = q.io === '>' ? -1 : 1;
+      let dx = 0, dy = 0; if (q.axis === a.U) dx = q.dir * io; else dy = q.dir * io * (a.flip ? -1 : 1);
+      g.globalAlpha = alpha; g.beginPath();
+      if (facing || q.type === 'd' || q.io === '.' && q.kind === 'e') g.arc(x, y, R * .85, 0, 7);
+      else if (q.io === '.') { g.moveTo(x + R, y); g.lineTo(x, y + R); g.lineTo(x - R, y); g.lineTo(x, y - R); }
+      else { g.moveTo(x + dx * R * 1.25, y + dy * R * 1.25); g.lineTo(x - dx * R * .85 + dy * R, y - dy * R * .85 + dx * R); g.lineTo(x - dx * R * .85 - dy * R, y - dy * R * .85 - dx * R); }
+      g.closePath(); g.lineJoin = 'round'; g.strokeStyle = on ? C.ink : C.bg; g.lineWidth = on ? 3 : 2.5; g.stroke(); g.fillStyle = col; g.fill();
+      if (q.type === 'x') { g.save(); g.clip(); g.fillStyle = PORT.d[1]; g.fillRect(x, y - 2 * R, 2 * R, 4 * R); g.restore(); } // mitad corriente, mitad datos
+      g.globalAlpha = 1;
+    }
+  };
+
   /* Tramo de línea. Cable: trazo fino. Gas: tubo. Líquido: tubo con guiones blancos. Aislada: funda exterior. */
   const lineSeg = (k, it, pass, glow) => {
     const P = PIECES[it.t], kind = k.slice(-1), z = Math.max(.55, Math.min(1.5, s / 60)), w = P.w * z, ends = lineEnds(k), pts = ends.map(q => lineXY(v, a, q, kind));
@@ -594,6 +659,7 @@ function render(v) {
   const pointed = tool === 'color' && !stamp && hover ? lineAt(hover) : null;
   drawLines(Object.entries(d.lines).filter(([k]) => lineShown(k) && lineSeen(k, a) && lineEnds(k).some(q => q[a.U] >= u0 * 4 && q[a.U] <= u1 * 4 && q[a.V] >= n0 * 4 && q[a.V] <= n1 * 4)), pointed && network(pointed));
   for (const k in d.devs) if (inSlice(devBox(k, d.devs[k]), a)) device(k, d.devs[k]);
+  if ($('seeC').checked && s >= 34) for (const k in d.devs) if (inSlice(devBox(k, d.devs[k]), a)) ports(k, d.devs[k]);
   if (v.id === 'cut' || $('ceil').checked) for (const [u, n] of open) front(u, n);
 
   /* Línea de corte de la otra vista, con la flecha hacia donde mira */
@@ -610,7 +676,7 @@ function render(v) {
   const ghost = (L, k, it) => {
     const p = parse(k), f = p.rest[0];
     if (L === 'devs') {
-      const b = devBox(k, it); if (!inSlice(b, a)) return; device(k, it, .75);
+      const b = devBox(k, it); if (!inSlice(b, a)) return; device(k, it, .75); if ($('seeC').checked) ports(k, it, .85);
       if (clashes(k, it).length) red([X(b[a.U][0] / 4), Math.min(Y(b[a.V][0] / 4), Y(b[a.V][1] / 4)), (b[a.U][1] - b[a.U][0]) * s / 4, (b[a.V][1] - b[a.V][0]) * s / 4]); return;
     }
     if (L === 'lines') { if (lineSeen(k, a)) { g.globalAlpha = .7; drawLines([[k, it]]); g.globalAlpha = 1; } return; }
@@ -631,7 +697,7 @@ function render(v) {
     g.strokeRect(X(at[a.U]), Math.min(Y(at[a.V]), Y(at[a.V] + sz[a.V])), sz[a.U] * s, sz[a.V] * s); g.setLineDash([]);
   } else if (drag?.mode === 'line') { if (drag.v === v) drawLines(lineRoute(drag.a, drag.from, drag.to, drag.first).filter(k => lineSeen(k, a)).map(k => [k, preview])); }
   else if (mine && PIECES[piece].layer === 'line' && (tool === 'paint' || tool === 'rect')) {
-    const n = lineNode(mine), [x, y] = lineXY(v, a, n, PIECES[piece].k); g.beginPath(); g.arc(x, y, n.hit ? 7 : 4, 0, 7); g.fillStyle = PIECES[piece].c; g.fill(); if (n.hit) { g.strokeStyle = C.ink; g.lineWidth = 2; g.stroke(); }
+    const n = lineNode(mine), [x, y] = n.port ? portXY(v, a, n.port) : lineXY(v, a, n, PIECES[piece].k); g.beginPath(); g.arc(x, y, n.hit ? 7 : 4, 0, 7); g.fillStyle = PIECES[piece].c; g.fill(); if (n.hit) { g.strokeStyle = C.ink; g.lineWidth = 2; g.stroke(); }
   } else if (drag?.mode === 'rect' && drag.v === v) for (const [L, k] of rectKeys(drag.from, drag.to)) ghost(L, k, preview);
   else if (mine && !drag && (tool === 'paint' || tool === 'rect')) { const L = LAYER_OF[PIECES[piece].layer]; ghost(L, L === 'cells' ? mine.cell : L === 'faces' ? mine.face : mine.dev, preview); }
   else if (mine && tool === 'erase') { g.strokeStyle = '#d3202c'; g.lineWidth = 2; g.strokeRect(...box(mine.u, mine.n, 2)); }
@@ -800,7 +866,7 @@ function renderBars() {
 function refresh() { renderBars(); renderSel(); renderMats(); draw(); }
 
 $('stage').onchange = () => { stage = +$('stage').value; draw(); };
-$('ceil').onchange = $('seeE').onchange = $('seeP').onchange = draw; $('find').oninput = renderPalette;
+$('ceil').onchange = $('seeE').onchange = $('seeC').onchange = $('seeP').onchange = draw; $('find').oninput = renderPalette;
 $('link').onchange = () => { sync(views.plan); draw(); };
 const zoomBy = f => { const v = views.plan; zoom(v, v.cv.clientWidth / 2, v.cv.clientHeight / 2, f); if ($('link').checked) sync(v); draw(); };
 $('zIn').onclick = () => zoomBy(1.25); $('zOut').onclick = () => zoomBy(.8); $('zFit').onclick = () => { center(); draw(); };

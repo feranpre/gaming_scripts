@@ -120,9 +120,9 @@ summary{cursor:pointer}
     <div class="vbar"><b>Planta</b>
       <button id="lvDown" aria-label="Bajar una planta" title="AvPág">−</button><span class="num" id="lv"></span><button id="lvUp" aria-label="Subir una planta" title="RePág">+</button>
       <span class="seg" data-depth="plan" role="group" aria-label="Cara al pulsar en el centro"></span>
-      <span class="row" role="group" aria-label="Mostrar">Ver: <label><input type="checkbox" id="ceil" checked> techo</label><label><input type="checkbox" id="seeE" checked> cables</label><label><input type="checkbox" id="seeP" checked> tuberías</label></span>
+      <span class="row" role="group" aria-label="Mostrar" style="gap:2px 8px"><label><input type="checkbox" id="ceil" checked> techo</label><label><input type="checkbox" id="seeE" checked> cables</label><label><input type="checkbox" id="seeP" checked> tuberías</label><label><input type="checkbox" id="seeC" checked> conexiones</label></span>
       <span class="seg" role="group" aria-label="Zoom"><button id="zOut" aria-label="Alejar">−</button><button id="zFit" title="Ajustar al plano">Ajustar</button><button id="zIn" aria-label="Acercar">+</button></span>
-      <label title="Al editar en una vista, la otra salta a ese punto. Comparten el zoom."><input type="checkbox" id="link" checked> Vistas enlazadas</label>
+      <label title="Al editar en una vista, la otra salta a ese punto. Comparten el zoom."><input type="checkbox" id="link" checked> Enlazar vistas</label>
       <span class="where" id="wPlan"></span></div>
     <canvas id="cPlan"></canvas>
   </section>
@@ -162,6 +162,9 @@ summary{cursor:pointer}
     <svg viewBox="0 0 28 28"><path d="M1 14H27" stroke="#c2410c" stroke-width="3"/></svg><span>Cable. Más grueso, más potencia</span>
     <svg viewBox="0 0 28 28"><path d="M1 8H27" stroke="currentColor" stroke-width="8"/><path d="M1 8H27" stroke="#8a949d" stroke-width="6"/><path d="M1 21H27" stroke="currentColor" stroke-width="8"/><path d="M1 21H27" stroke="#3b82c4" stroke-width="6"/><path d="M2 21H27" stroke="#fff" stroke-width="2" stroke-dasharray="4 5"/></svg><span>Tubería de gas y de líquido. Con funda si es aislada</span>
     <svg viewBox="0 0 28 28"><circle cx="14" cy="14" r="8" fill="#8a949d" stroke="currentColor" stroke-width="1.500"/><circle cx="14" cy="14" r="3" fill="var(--panel)"/></svg><span>La línea sube o baja</span>
+    <svg viewBox="0 0 28 28"><path d="M3 3 11 7 3 11Z" fill="#8b9096"/><path d="M17 3 25 7 17 11Z" fill="#eab308"/><path d="M10 17 18 21 10 25Z" fill="#2f7fe0"/></svg><span>Entrada o salida: gris objetos, amarilla gas, azul líquido. La flecha entra o sale de la máquina</span>
+    <svg viewBox="0 0 28 28"><path d="M14 3 20 9 14 15 8 9Z" fill="#eab308"/><path d="M14 17 20 23 14 29 8 23Z" transform="translate(0 -2)" fill="#2f7fe0"/></svg><span>Conexión de tubería sin sentido fijo</span>
+    <svg viewBox="0 0 28 28"><circle cx="7" cy="9" r="5" fill="#d9480f"/><circle cx="21" cy="9" r="5" fill="#8b3fd1"/><path d="M14 16A5 5 0 0 0 14 26Z" fill="#d9480f"/><path d="M14 16A5 5 0 0 1 14 26Z" fill="#8b3fd1"/></svg><span>Corriente, datos, o ambos. Con flecha naranja si la corriente entra o sale</span>
   </div>
   <h2>Materiales</h2>
   <div id="mats"></div>
@@ -174,7 +177,8 @@ summary{cursor:pointer}
     <div id="icoList"></div></details>
   <input type="file" id="fIco" accept="image/*" multiple hidden>
   <h2>Atajos</h2>
-  <p class="note">Rueda: zoom. Espacio y arrastrar, o botón central: mover la vista. Botón derecho: borrar. Mayús: usar la otra cara (techo o suelo). G: girar una sección o una máquina. P: pintar una línea. [ y ]: ocultar las barras. Re Pág y Av Pág: cambiar de planta.</p>
+  <p class="note"><b>Moverse:</b> flechas, arrastrar con el botón derecho, o dos dedos. <b>Zoom:</b> + y −, rueda del ratón, o pellizco. Las teclas actúan sobre la vista en la que está el ratón.</p>
+  <p class="note">Mayús: usar la otra cara (techo o suelo). G: girar una sección o una máquina. E: borrar. P: pintar una línea. [ y ]: ocultar las barras. Re Pág y Av Pág: cambiar de planta.</p>
 </aside>
 
 <dialog id="dDocs"><h2>Tus planos</h2><div id="docs"></div>
