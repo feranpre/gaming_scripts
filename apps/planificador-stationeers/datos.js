@@ -156,7 +156,7 @@ const PIECES = {
   stirling: {layer:'dev',g:'Energía',n:'Stirling Engine',a:'STI',c:COLOR['Energía'],it:'kit_stirling',dim:[3,2,3],ports:'g>W1 g<E1 p.N0 d.N2',st:[{kit_stirling:1}]},
 };
 /* Airlock de ejemplo: 3 × 1 × 3 casillas, con el hueco en el centro. */
-const AIRLOCK = {
+const AIRLOCK = {zones: [],
   cells:{'1,0,0':{t:'frame_steel',s:3},'1,0,2':{t:'frame_steel',s:3},'0,0,1':{t:'frame_steel',s:3},'2,0,1':{t:'frame_steel',s:3}},
   faces:{'1,0,1,y':{t:'door_comp',s:3},'1,1,1,y':{t:'door_comp',s:3}},
   devs:{'1,0,1,0,1,3':{t:'vent_active',s:1},'1,0,1,3,1,3':{t:'vent_active',s:1},

@@ -6,7 +6,8 @@
    devs["x,y,z,a,b,c"]      equipo en la rejilla de 0,5 m (a, b, c de 0 a 3).
                             La clave es la esquina oeste/norte/suelo; r son los giros de 90° (0 = frente al sur).
    lines["x,y,z,a,b,c,eje,k"] tramo de cable o tubería desde esa casilla de 0,5 m hasta la siguiente en el eje;
-                            k = e (eléctrico), g (gas) o l (líquido); p = pintura. */
+                            k = e (eléctrico), g (gas) o l (líquido); p = pintura.
+   zones [{id, n, c, h, x, y, z}] zonas con título: nombre, color, oculta y límites [desde, hasta] en casillas. Solo son anotaciones. */
 const $ = id => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const AX = ['x', 'y', 'z'], LAYERS = ['cells', 'faces', 'devs', 'lines'];
@@ -14,7 +15,7 @@ const LAYER_OF = {cell: 'cells', face: 'faces', dev: 'devs', line: 'lines'};
 const FORMAT = 'stationeers-planificador';
 const clone = o => JSON.parse(JSON.stringify(o));
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
-const empty = () => ({cells: {}, faces: {}, devs: {}, lines: {}});
+const empty = () => ({cells: {}, faces: {}, devs: {}, lines: {}, zones: []});
 const mod = (o, k, v) => ({...o, [k]: v});
 
 /* ---------- Estado ---------- */
@@ -22,7 +23,9 @@ let lib = [], doc = null, undo = [], redo = [];
 let tool = 'paint', piece = 'frame_steel', stage = 3, rot = 0, color = 6, level = 0;
 let cut = {dir: 'x', x: 0, y: 0};
 let depth = {plan: 'low', cut: 'low'}, sel = null, stamp = null, hover = null, drag = null;
-const TOOLS = [['paint', 'Colocar', 'B'], ['rect', 'Rectángulo', 'F'], ['erase', 'Borrar', 'E'], ['color', 'Pintar', 'P'], ['select', 'Seleccionar', 'S'], ['cut', 'Mover corte', 'C']];
+const TOOLS = [['paint', 'Colocar', 'B'], ['rect', 'Rectángulo', 'F'], ['erase', 'Borrar', 'E'], ['color', 'Pintar', 'P'], ['select', 'Seleccionar', 'S'], ['zone', 'Zona', 'Z'], ['cut', 'Mover corte', 'C']];
+const ZONE_C = [['Verde', '#2f9e44'], ['Azul', '#1c7ed6'], ['Naranja', '#e8590c'], ['Morado', '#9c36b5'], ['Turquesa', '#0c8599'], ['Rosa', '#d6336c'], ['Amarillo', '#e0a100'], ['Gris', '#66707a']];
+let zone = null; // id de la zona abierta en el panel
 
 /* ---------- Guardado ---------- */
 const store = {
@@ -45,10 +48,10 @@ function toast(t) { $('toast').textContent = t; $('toast').hidden = false; clear
 /* ---------- Historial ---------- */
 let before = null;
 const begin = () => { before = JSON.stringify(doc.data); };
-function commit() {
+function commit(redraw = refresh) {
   if (before === null) return;
   if (before !== JSON.stringify(doc.data)) { undo.push(before); if (undo.length > 100) undo.shift(); redo = []; save(); }
-  before = null; refresh();
+  before = null; redraw();
 }
 const edit = fn => { begin(); fn(); commit(); };
 function travel(from, to) { if (!from.length || drag) return; to.push(JSON.stringify(doc.data)); doc.data = JSON.parse(from.pop()); save(); refresh(); }
@@ -82,8 +85,10 @@ function extract(data, b) {
   for (const L of LAYERS) for (const k in data[L]) if (inBox(L, k, b)) {
     const p = parse(k); o[L][[p.x - b.x[0], p.y - b.y[0], p.z - b.z[0], ...p.rest].join()] = {...data[L][k]};
   }
+  o.zones = data.zones.filter(z => AX.every(a => z[a][0] >= b[a][0] && z[a][1] <= b[a][1])).map(z => shiftZone(z, b));
   return o;
 }
+const shiftZone = (z, b, dir = -1) => ({...clone(z), ...Object.fromEntries(AX.map((a, i) => [a, z[a].map(n => n + dir * b[a][0])]))});
 const sizeOf = b => AX.map(a => b[a][1] - b[a][0] + 1);
 /* Cables y tuberías: extremos de un tramo en casillas de 0,5 m. */
 function lineEnds(k) { const p = parse(k), q = {}; AX.forEach((a, i) => q[a] = p[a] * 4 + +p.rest[i]); return [q, mod(q, p.rest[3], q[p.rest[3]] + 1)]; }
@@ -159,6 +164,7 @@ function rotate(s) {
     const p = parse(k), [q, e] = lineEnds(k), f = p.rest[3], c = f === 'y' ? e : q;
     o.lines[lineKey({x: h * 4 - 1 - c.y, y: c.x, z: c.z}, f === 'x' ? 'y' : f === 'y' ? 'x' : 'z', p.rest[4])] = s.data.lines[k];
   }
+  o.zones = s.data.zones.map(q => ({...q, x: [h - 1 - q.y[1], h - 1 - q.y[0]], y: q.x}));
   return {...s, data: o, size: [h, w, t]};
 }
 function* placed(s, at) {
@@ -177,6 +183,11 @@ function clean(raw) {
     const s = Number.isInteger(v.s) ? Math.min(def.st.length, Math.max(1, v.s)) : def.st.length;
     o[L][p.map((n, i) => i < 3 ? +n : n).join()] = L === 'devs' ? {t: v.t, s, r: [1, 2, 3].includes(v.r) ? v.r : 0} : {t: v.t, s};
     if (L === 'lines' && PAINTS[v.p]) o.lines[p.map((n, i) => i < 3 ? +n : n).join()].p = v.p;
+  }
+  const range = r => Array.isArray(r) && r.length === 2 && r.every(n => Number.isInteger(n) && Math.abs(n) <= 9999) && r[0] <= r[1];
+  for (const z of Array.isArray(raw?.zones) ? raw.zones : []) {
+    if (!z || !AX.every(a => range(z[a]))) { lost++; continue; }
+    o.zones.push({id: uid(), n: String(z.n ?? '').slice(0, 40) || 'Zona', c: ZONE_C[z.c] ? z.c : 0, h: z.h === true, x: [...z.x], y: [...z.y], z: [...z.z]});
   }
   return {data: o, lost};
 }
@@ -285,6 +296,10 @@ function lineRoute(a, from, to, first) {
     while (q[ax] !== to[ax]) { const up = to[ax] > q[ax], n = mod(q, ax, q[ax] + (up ? 1 : -1)); keys.push(lineKey(up ? q : n, ax, kind)); q = n; }
   return keys;
 }
+/* Zonas que se ven en una vista, de mayor a menor para que las pequeñas queden encima. */
+const area = (z, a) => (z[a.U][1] - z[a.U][0] + 1) * (z[a.V][1] - z[a.V][0] + 1);
+const zonesIn = a => $('seeZ').checked ? doc.data.zones.filter(z => !z.h && a.w >= z[a.W][0] && a.w <= z[a.W][1]).sort((p, q) => area(q, a) - area(p, a)) : [];
+const zoneAt = t => zonesIn(t.a).filter(z => t.u >= z[t.a.U][0] && t.u <= z[t.a.U][1] && t.n >= z[t.a.V][0] && t.n <= z[t.a.V][1]).pop();
 const SIDE = {x: ['Oeste', 'Este'], y: ['Norte', 'Sur'], z: ['Suelo', 'Techo']};
 function what(t) {
   const d = doc.data, r = [`x ${t.p.x}, y ${t.p.y}, planta ${t.p.z}`];
@@ -292,6 +307,7 @@ function what(t) {
   if (c) r.push(PIECES[c.t].n + (c.s < PIECES[c.t].st.length ? ` (fase ${c.s})` : ''));
   if (PIECES[piece].layer === 'face' || f) r.push(SIDE[t.axis][+t.hi] + ': ' + (f ? PIECES[f.t].n : 'libre'));
   const dv = devAt(t); if (dv) r.push(PIECES[d.devs[dv].t].n);
+  const zn = zoneAt(t); if (zn) r.push(zn.n);
   const pt = $('seeC').checked && portAt(t); if (pt) { r.length = 0; r.push(...(dv ? [PIECES[d.devs[dv].t].n] : []), portName(pt), pt.type === 'o' ? '' : d.lines[pt.link] ? 'conectada' : 'libre'); return r.filter(Boolean).join(' · '); }
   const ln = lineAt(t);
   if (ln) { const it = d.lines[ln], P = PIECES[it.t], n = lineCells(network(ln)).size; r.length = 0; r.push(P.n + (P.info ? `, ${P.info}` : ''), `línea de ${fmt(n / 2)} m`, it.p === undefined ? 'sin pintar' : PAINTS[it.p][0].toLowerCase()); }
@@ -357,7 +373,9 @@ function placeStamp(t) {
   edit(() => { for (const [L, k, val] of placed(stamp, stampAt(t))) {
     if (L === 'devs') for (const q of clashes(k, val)) { delete doc.data.devs[q]; n++; }
     if (doc.data[L][k]) n++; doc.data[L][k] = {...val};
-  } });
+  }
+  const at = stampAt(t), b = Object.fromEntries(AX.map(a => [a, [at[a]]]));
+  for (const z of stamp.data.zones) doc.data.zones.push({...shiftZone(z, b, 1), id: uid()}); });
   if (n) toast(`Colocada. Ha sustituido ${n} ${n === 1 ? 'pieza que ya estaba' : 'piezas que ya estaban'}. Deshacer: Ctrl+Z.`);
   if (stamp.once) stamp = null;
   follow(t);
@@ -366,7 +384,7 @@ function placeStamp(t) {
 function startStamp(name, data, once = false, box = null) {
   const b = extent(data);
   if (!b) return toast('Esta sección está vacía.');
-  stamp = {name, data: extract(data, b), size: sizeOf(b), once,
+  stamp = {name, data: {...extract(data, b), zones: data.zones.map(z => shiftZone(z, b))}, size: sizeOf(b), once,
     origin: box && {b: Object.fromEntries(AX.map(a => [a, box[a][0] + b[a][0]])), w: {x: cut.x, y: cut.y, z: level}}}; sel = null;
   toast(box ? `Haz clic para colocar ${name}. G gira, Esc termina.` : `Haz clic para colocar «${name}». Su suelo irá en la planta ${level}. G gira, Esc termina.`); refresh();
 }
@@ -377,7 +395,8 @@ function copySel(move) {
   if (!sel) return;
   const data = selData();
   if (!extent(data)) return toast('La selección está vacía.');
-  const box = sel; if (move) edit(removeSel);
+  // Las zonas que caben enteras en la selección se copian y se mueven con ella; al borrar piezas, se quedan.
+  const box = sel; if (move) edit(() => { if (!box.dev) doc.data.zones = doc.data.zones.filter(z => !AX.every(a => z[a][0] >= box[a][0] && z[a][1] <= box[a][1])); removeSel(); });
   startStamp(move ? 'lo que mueves' : 'la copia', data, move, box);
 }
 
@@ -450,7 +469,7 @@ for (const v of Object.values(views)) {
       const du = Math.abs(n[a.U] - drag.from[a.U]), dn = Math.abs(n[a.V] - drag.from[a.V]);
       if (!du && !dn) drag.first = null; else drag.first ??= dn > du ? a.V : a.U;
     }
-    else if (drag?.mode === 'rect') drag.to = t;
+    else if (drag?.mode === 'rect' || drag?.mode === 'zone') drag.to = t;
     else if (drag) { // Se recorren los puntos intermedios para no dejar huecos al mover rápido.
       const n = Math.max(1, Math.ceil(Math.hypot(x - drag.x, y - drag.y) / (v.s / 5)));
       for (let i = 1; i <= n; i++) { const q = target(v, drag.x + (x - drag.x) * i / n, drag.y + (y - drag.y) * i / n, e.shiftKey); drag.mode === 'erase' ? erase(q) : paint(q); }
@@ -474,7 +493,14 @@ for (const v of Object.values(views)) {
       for (const k of keys) { const q = L[k]?.p ?? p; L[k] = {t: piece, s: 1}; if (q !== undefined) L[k].p = q; }
     }
     if (hover && ['paint', 'erase', 'rect', 'line'].includes(drag.mode)) follow(hover);
-    drag = null; commit(); refresh();
+    let made = null;
+    if (drag.mode === 'zone') {
+      const {from: p, to: q} = drag, moved = Math.hypot(...local(v, e).map((n, i) => n - [drag.x, drag.y][i])) >= 4, old = !moved && zoneAt(p);
+      if (old) zone = old.id;
+      else if (moved) made = addZone(pos(p.a, [Math.min(p.u, q.u), Math.max(p.u, q.u)], [Math.min(p.n, q.n), Math.max(p.n, q.n)], [p.a.w, p.a.w]));
+      else toast('Arrastra para marcar una zona, o pulsa sobre una para editarla.');
+    }
+    drag = null; commit(); refresh(); if (made) nameZone(made);
   };
   c.addEventListener('pointerup', up); c.addEventListener('pointercancel', up);
   c.addEventListener('pointerleave', () => { if (!drag) { hover = null; draw(); } });
@@ -496,6 +522,7 @@ addEventListener('keydown', e => {
   if (e.code === 'Space' && !e.target.closest('button')) { e.preventDefault(); space = true; }
   else if (k === 'escape') { if (stamp?.once) toast('Movimiento cancelado. Con Ctrl+Z recuperas las piezas.'); stamp ? stamp = null : sel = null; refresh(); }
   else if (k === 'g') turn();
+  else if (k === 'h') { $('seeZ').checked = !$('seeZ').checked; draw(); }
   else if (k === '[') toggleSide('l'); else if (k === ']') toggleSide('r');
   else if ((k === 'delete' || k === 'backspace') && sel) edit(removeSel);
   else if (k === 'pageup' || k === 'pagedown') { e.preventDefault(); setLevel(level + (k === 'pageup' ? 1 : -1)); }
@@ -682,6 +709,16 @@ function render(v) {
   if ($('seeC').checked && s >= 34) for (const k in d.devs) if (inSlice(devBox(k, d.devs[k]), a)) ports(k, d.devs[k]);
   if (v.id === 'cut' || $('ceil').checked) for (const [u, n] of open) front(u, n);
 
+  /* Zonas con título, por encima de todo lo construido */
+  const zoneBox = (z, c, dash) => {
+    const x = X(z[a.U][0]), y = Math.min(Y(z[a.V][0]), Y(z[a.V][1] + 1)), w = (z[a.U][1] - z[a.U][0] + 1) * s, h = (z[a.V][1] - z[a.V][0] + 1) * s;
+    g.globalAlpha = D ? .45 : .38; g.fillStyle = c; g.fillRect(x, y, w, h); g.globalAlpha = 1;
+    g.strokeStyle = c; g.lineWidth = dash || tool === 'zone' && z.id === zone ? 4 : 2; g.setLineDash(dash ? [7, 4] : []); g.strokeRect(x + 1, y + 1, w - 2, h - 2); g.setLineDash([]);
+    return [x, y, w, h];
+  };
+  const titles = zonesIn(a).map(z => [z, zoneBox(z, ZONE_C[z.c][1])]);
+  if (drag?.mode === 'zone' && drag.v === v) { const {from: p, to: q} = drag; zoneBox(pos(a, [Math.min(p.u, q.u), Math.max(p.u, q.u)], [Math.min(p.n, q.n), Math.max(p.n, q.n)]), ZONE_C[nextColor()][1], true); }
+
   /* Línea de corte de la otra vista, con la flecha hacia donde mira */
   {
     const mid = a.flip ? top(level) + s / 2 : cut.dir === 'x' ? top(cut.y) + s / 2 : X(cut.x) + s / 2, vert = !a.flip && cut.dir === 'y';
@@ -689,6 +726,15 @@ function render(v) {
     vert ? line(mid, 0, mid, H) : line(0, mid, W, mid); g.setLineDash([]); g.globalAlpha = 1;
     const arrow = (x, y, dx, dy) => { g.beginPath(); g.moveTo(x + dx * 12, y + dy * 12); g.lineTo(x + dy * 7, y + dx * 7); g.lineTo(x - dy * 7, y - dx * 7); g.fill(); };
     if (vert) { arrow(mid, 26, 1, 0); arrow(mid, H - 10, 1, 0); } else { const dy = a.flip ? 1 : -1; arrow(W - 14, mid, 0, dy); arrow(a.flip ? 74 : 40, mid, 0, dy); }
+  }
+
+  for (const [z, [x, y, w, h]] of titles) {
+    // El título va en el centro de la parte visible, así se lee aunque la zona no quepa en pantalla.
+    const L = Math.max(x, a.flip ? 60 : 26), R = Math.min(x + w, W), T = Math.max(y, 20), B = Math.min(y + h, H); if (R - L < 12 || B - T < 12) continue;
+    g.font = '700 100px system-ui'; const size = Math.max(12, Math.min(26, (R - L - 16) / g.measureText(z.n).width * 100, (B - T) * .5));
+    g.font = `700 ${size}px system-ui`; const tw = g.measureText(z.n).width + size * .7, th = size * 1.5, cx = (L + R) / 2, cy = (T + B) / 2;
+    g.fillStyle = C.bg; g.strokeStyle = ZONE_C[z.c][1]; g.lineWidth = 2; g.beginPath(); g.roundRect(cx - tw / 2, cy - th / 2, tw, th, 5); g.fill(); g.stroke();
+    text(z.n, cx, cy + 1, size, C.ink, 'center', 700);
   }
 
   /* Vista previa de lo que se va a colocar */
@@ -835,7 +881,8 @@ function open(d) {
   center(); save(); refresh(); renderSections();
 }
 function center() {
-  const b = extent(doc.data) ?? {x: [-1, 1], y: [-1, 1], z: [0, 2]}, linked = $('link').checked;
+  const parts = [extent(doc.data), ...doc.data.zones].filter(Boolean);
+  const b = parts.length ? Object.fromEntries(AX.map(a => [a, [Math.min(...parts.map(p => p[a][0])), Math.max(...parts.map(p => p[a][1]))]])) : {x: [-1, 1], y: [-1, 1], z: [0, 2]}, linked = $('link').checked;
   const fit = Object.values(views).map(v => {
     const a = axes(v), W = v.cv.clientWidth || 600, H = v.cv.clientHeight || 300, w = b[a.U][1] - b[a.U][0] + 1, h = b[a.V][1] - b[a.V][0] + 1;
     return {v, a, W, H, w, h, s: Math.max(14, Math.min(96, (W - 60) / (w + 1), (H - 20) / (h + .6)))};
@@ -879,11 +926,49 @@ function renderSel() {
   if (sel?.dev && !doc.data.devs[sel.dev]) sel = null; // borrada o deshecha
   $('selBox').hidden = !sel; if (!sel) return;
   $('selWhat').textContent = sel.dev ? `${PIECES[doc.data.devs[sel.dev].t].n}. G la gira.` : 'Todo lo que hay en la zona.'; $('bTurn').hidden = !sel.dev && !Object.keys(doc.data.devs).some(k => inBox('devs', k, sel));
-  const names = {x: 'Oeste a este (x)', y: 'Norte a sur (y)', z: 'Plantas (z)'};
-  $('lims').replaceChildren(...AX.flatMap(a => [el('span', {textContent: names[a]}), ...[0, 1].map(i => {
-    const n = el('input', {type: 'number', value: sel[a][i], step: 1}); n.setAttribute('aria-label', `${names[a]}, ${i ? 'hasta' : 'desde'}`);
-    n.onchange = () => { const q = Math.round(+n.value) || 0; sel[a][i] = i ? Math.max(q, sel[a][0]) : Math.min(q, sel[a][1]); delete sel.dev; refresh(); }; return n;
-  })]));
+  $('lims').replaceChildren(...limits(sel, (a, i, q) => { sel[a][i] = q; delete sel.dev; refresh(); }));
+}
+/* ---------- Zonas ---------- */
+const nextColor = () => { const n = ZONE_C.map((_, i) => doc.data.zones.filter(z => z.c === i).length); return n.indexOf(Math.min(...n)); };
+function addZone(b) {
+  let i = 1; while (doc.data.zones.some(z => z.n === 'Zona ' + i)) i++;
+  const z = {id: uid(), n: 'Zona ' + i, c: nextColor(), h: false, x: [...b.x], y: [...b.y], z: [...b.z]};
+  doc.data.zones.push(z); zone = z.id; $('seeZ').checked = true; return z.id;
+}
+/* Abre el panel y deja el nombre listo para escribir. */
+function nameZone(id) { if (ui.hr) toggleSide('r'); const n = document.querySelector(`[data-zone="${id}"] input[type=text]`); n?.focus(); n?.select(); }
+function goZone(z) {
+  if (level < z.z[0] || level > z.z[1]) level = z.z[0];
+  for (const a of ['x', 'y']) if (cut[a] < z[a][0] || cut[a] > z[a][1]) cut[a] = z[a][0] + z[a][1] >> 1;
+  for (const v of Object.values(views)) { const a = axes(v); v.ox = v.cv.clientWidth / 2 - (z[a.U][0] + z[a.U][1] + 1) / 2 * v.s; v.oy = v.cv.clientHeight / 2 - (a.flip ? -1 : 1) * (z[a.V][0] + z[a.V][1] + 1) / 2 * v.s; }
+  z.h = false; $('seeZ').checked = true; save(); refresh();
+}
+const LIMS = {x: 'Oeste a este (x)', y: 'Norte a sur (y)', z: 'Plantas (z)'};
+function limits(b, set) {
+  return AX.flatMap(a => [el('span', {textContent: LIMS[a]}), ...[0, 1].map(i => {
+    const n = el('input', {type: 'number', value: b[a][i], step: 1}); n.setAttribute('aria-label', `${LIMS[a]}, ${i ? 'hasta' : 'desde'}`);
+    n.onchange = () => { const q = Math.max(-9999, Math.min(9999, Math.round(+n.value) || 0)); set(a, i, i ? Math.max(q, b[a][0]) : Math.min(q, b[a][1])); }; return n;
+  })]);
+}
+function renderZones() {
+  const Z = doc.data.zones, rows = new Map();
+  const show = id => { zone = id; for (const [k, r] of rows) r.hidden = k !== id; draw(); };
+  $('zoneHelp').hidden = !!Z.length;
+  $('zones').replaceChildren(...Z.map(z => {
+    const name = el('input', {type: 'text', value: z.n, maxLength: 40, ariaLabel: 'Nombre de la zona'}); name.setAttribute('list', 'zoneNames');
+    name.onfocus = () => { begin(); show(z.id); };
+    name.oninput = () => { z.n = name.value.trim() || 'Zona'; draw(); };
+    // Sin rehacer el panel: si se está pulsando un botón, seguiría siendo el mismo.
+    name.onblur = () => { name.value = z.n; commit(() => { renderBars(); draw(); }); };
+    name.onkeydown = e => { if (e.key === 'Enter' || e.key === 'Escape') name.blur(); };
+    const see = el('input', {type: 'checkbox', checked: !z.h, title: 'Mostrar u ocultar esta zona', ariaLabel: `Mostrar ${z.n}`}); see.onchange = () => edit(() => { z.h = !see.checked; });
+    const more = el('div', {hidden: z.id !== zone},
+      el('div', {className: 'row'}, ...ZONE_C.map(([n, c], i) => pressed(btn('', () => edit(() => { z.c = i; }), {className: 'sw', title: n, ariaLabel: n, style: `--c:${c}`}), z.c === i))),
+      el('div', {className: 'lims'}, ...limits(z, (a, i, q) => edit(() => { z[a][i] = q; }))),
+      el('div', {className: 'row'}, btn('Ir a la zona', () => goZone(z)), btn('Borrar zona', () => { edit(() => { Z.splice(Z.indexOf(z), 1); }); toast(`Zona «${z.n}» borrada. Deshacer: Ctrl+Z.`); })));
+    rows.set(z.id, more);
+    const d = el('div', {className: 'zone', style: `--c:${ZONE_C[z.c][1]}`}, el('div', {className: 'row'}, see, name), more); d.dataset.zone = z.id; return d;
+  }));
 }
 function renderBars() {
   $('lv').textContent = level; $('ct').textContent = cut.dir === 'x' ? 'y ' + cut.y : 'x ' + cut.x;
@@ -896,10 +981,10 @@ function renderBars() {
   if (document.activeElement !== $('docName')) $('docName').value = doc.name;
   $('docKind').textContent = doc.kind === 'seccion' ? 'Editando una sección' : ''; $('docKind').classList.toggle('sec', doc.kind === 'seccion');
 }
-function refresh() { renderBars(); renderSel(); renderMats(); draw(); }
+function refresh() { renderBars(); renderSel(); renderZones(); renderMats(); draw(); }
 
 $('stage').onchange = () => { stage = +$('stage').value; draw(); };
-$('ceil').onchange = $('seeE').onchange = $('seeC').onchange = $('seeP').onchange = draw; $('find').oninput = renderPalette;
+$('ceil').onchange = $('seeE').onchange = $('seeC').onchange = $('seeP').onchange = $('seeZ').onchange = draw; $('find').oninput = renderPalette;
 $('link').onchange = () => { sync(views.plan); draw(); };
 const zoomBy = f => { const v = views.plan; zoom(v, v.cv.clientWidth / 2, v.cv.clientHeight / 2, f); if ($('link').checked) sync(v); draw(); };
 $('zIn').onclick = () => zoomBy(1.25); $('zOut').onclick = () => zoomBy(.8); $('zFit').onclick = () => { center(); draw(); };
@@ -912,6 +997,7 @@ $('bExport').onclick = () => exportDocs(doc.name, [doc]); $('bBackup').onclick =
 $('bImport').onclick = () => $('fImport').click();
 $('fImport').onchange = async e => { await importFiles([...e.target.files]); e.target.value = ''; };
 $('bTurn').onclick = turn; $('bCopy').onclick = () => copySel(false); $('bCutSel').onclick = () => copySel(true); $('bDelSel').onclick = () => edit(removeSel); $('bUnsel').onclick = () => { sel = null; refresh(); };
+$('bZone').onclick = () => { let id; edit(() => { id = addZone(sel); }); nameZone(id); };
 $('bSaveSec').onclick = () => {
   const data = selData(); if (!extent(data)) return toast('La selección está vacía.');
   const name = $('secName').value.trim(); if (!name) { $('secName').focus(); return toast('Ponle un nombre a la sección.'); }
