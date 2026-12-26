@@ -4,23 +4,25 @@
    faces["x,y,z,eje"]       pieza en una cara: eje x = cara oeste, y = cara norte, z = suelo.
                             La cara este/sur/techo es la oeste/norte/suelo de la casilla vecina.
    devs["x,y,z,a,b,c"]      equipo en la rejilla de 0,5 m (a, b, c de 0 a 3).
-                            La clave es la esquina oeste/norte/suelo; r son los giros de 90° (0 = frente al sur). */
+                            La clave es la esquina oeste/norte/suelo; r son los giros de 90° (0 = frente al sur).
+   lines["x,y,z,a,b,c,eje,k"] tramo de cable o tubería desde esa casilla de 0,5 m hasta la siguiente en el eje;
+                            k = e (eléctrico), g (gas) o l (líquido); p = pintura. */
 const $ = id => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
-const AX = ['x', 'y', 'z'], LAYERS = ['cells', 'faces', 'devs'];
-const LAYER_OF = {cell: 'cells', face: 'faces', dev: 'devs'};
+const AX = ['x', 'y', 'z'], LAYERS = ['cells', 'faces', 'devs', 'lines'];
+const LAYER_OF = {cell: 'cells', face: 'faces', dev: 'devs', line: 'lines'};
 const FORMAT = 'stationeers-planificador';
 const clone = o => JSON.parse(JSON.stringify(o));
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
-const empty = () => ({cells: {}, faces: {}, devs: {}});
+const empty = () => ({cells: {}, faces: {}, devs: {}, lines: {}});
 const mod = (o, k, v) => ({...o, [k]: v});
 
 /* ---------- Estado ---------- */
 let lib = [], doc = null, undo = [], redo = [];
-let tool = 'paint', piece = 'frame_steel', stage = 3, rot = 0, level = 0;
+let tool = 'paint', piece = 'frame_steel', stage = 3, rot = 0, color = 6, level = 0;
 let cut = {dir: 'x', x: 0, y: 0};
 let depth = {plan: 'low', cut: 'low'}, sel = null, stamp = null, hover = null, drag = null;
-const TOOLS = [['paint', 'Colocar', 'B'], ['rect', 'Rectángulo', 'F'], ['erase', 'Borrar', 'E'], ['select', 'Seleccionar', 'S'], ['cut', 'Mover corte', 'C']];
+const TOOLS = [['paint', 'Colocar', 'B'], ['rect', 'Rectángulo', 'F'], ['erase', 'Borrar', 'E'], ['color', 'Pintar', 'P'], ['select', 'Seleccionar', 'S'], ['cut', 'Mover corte', 'C']];
 
 /* ---------- Guardado ---------- */
 const store = {
@@ -55,6 +57,7 @@ function travel(from, to) { if (!from.length || drag) return; to.push(JSON.strin
 const parse = k => { const p = k.split(','); return {x: +p[0], y: +p[1], z: +p[2], rest: p.slice(3)}; };
 const inBox = (layer, k, b) => {
   const p = parse(k);
+  if (layer === 'lines') return lineEnds(k).every(q => AX.every(a => Math.floor(q[a] / 4) >= b[a][0] && Math.floor(q[a] / 4) <= b[a][1]));
   return AX.every(a => p[a] >= b[a][0] && p[a] <= b[a][1] + (layer === 'faces' && p.rest[0] === a ? 1 : 0));
 };
 function extent(data) {
@@ -63,6 +66,7 @@ function extent(data) {
   const grow = (a, lo, hi) => { b[a][0] = Math.min(b[a][0], lo); b[a][1] = Math.max(b[a][1], hi); };
   for (const k in data.cells) { any = true; const p = parse(k); for (const a of AX) grow(a, p[a], p[a]); }
   for (const k in data.devs) { any = true; const q = devBox(k, data.devs[k]); for (const a of AX) grow(a, Math.floor(q[a][0] / 4), Math.floor((q[a][1] - 1) / 4)); }
+  for (const k in data.lines) { any = true; for (const q of lineEnds(k)) for (const a of AX) grow(a, Math.floor(q[a] / 4), Math.floor(q[a] / 4)); }
   // Una pared en el borde ya queda cubierta por la casilla de al lado; solo amplía si no lo está.
   for (const k in data.faces) {
     any = true; const p = parse(k), f = p.rest[0];
@@ -81,6 +85,32 @@ function extract(data, b) {
   return o;
 }
 const sizeOf = b => AX.map(a => b[a][1] - b[a][0] + 1);
+/* Cables y tuberías: extremos de un tramo en casillas de 0,5 m. */
+function lineEnds(k) { const p = parse(k), q = {}; AX.forEach((a, i) => q[a] = p[a] * 4 + +p.rest[i]); return [q, mod(q, p.rest[3], q[p.rest[3]] + 1)]; }
+const nodeId = (q, kind) => [q.x, q.y, q.z, kind].join();
+const lineKey = (q, axis, kind) => smallKey(q) + ',' + axis + ',' + kind;
+/* Una máquina corta la línea: a cada lado hay una red distinta. */
+function cutNodes() {
+  const s = new Set();
+  for (const k in doc.data.devs) { const it = doc.data.devs[k]; if (PIECES[it.t].clamp) continue; const b = devBox(k, it);
+    for (let x = b.x[0]; x < b.x[1]; x++) for (let y = b.y[0]; y < b.y[1]; y++) for (let z = b.z[0]; z < b.z[1]; z++) s.add([x, y, z].join()); }
+  return s;
+}
+/* Todos los tramos conectados con uno dado. */
+function network(k0) {
+  const L = doc.data.lines, stop = cutNodes(), out = new Set([k0]), todo = [k0], kind = k0.slice(-1);
+  while (todo.length) for (const q of lineEnds(todo.pop())) {
+    if (stop.has([q.x, q.y, q.z].join())) continue;
+    for (const a of AX) for (const k of [lineKey(q, a, kind), lineKey(mod(q, a, q[a] - 1), a, kind)]) if (L[k] && !out.has(k)) { out.add(k); todo.push(k); }
+  }
+  return out;
+}
+/* Casillas de 0,5 m que ocupa cada tipo de línea, sin contar las que quedan dentro de una máquina. */
+function lineCells(keys = Object.keys(doc.data.lines)) {
+  const seen = new Map(), stop = cutNodes();
+  for (const k of keys) for (const q of lineEnds(k)) if (!stop.has([q.x, q.y, q.z].join())) seen.set(nodeId(q, k.slice(-1)), doc.data.lines[k].t);
+  return seen;
+}
 /* Máquinas: medidas en casillas de 0,5 m según su giro, y volumen que ocupan. */
 const dimOf = it => { const [w, d, h] = PIECES[it.t].dim; return it.r % 2 ? {x: d, y: w, z: h} : {x: w, y: d, z: h}; };
 function devBox(k, it) { const p = parse(k), m = dimOf(it), o = {}; AX.forEach((a, i) => { const n = p[a] * 4 + +p.rest[i]; o[a] = [n, n + m[a]]; }); return o; }
@@ -96,6 +126,10 @@ function rotate(s) {
     o.faces[(f === 'x' ? [h - 1 - p.y, p.x, p.z, 'y'] : f === 'y' ? [h - p.y, p.x, p.z, 'x'] : [h - 1 - p.y, p.x, p.z, 'z']).join()] = s.data.faces[k];
   }
   for (const k in s.data.devs) { const it = s.data.devs[k], b = devBox(k, it); o.devs[smallKey({x: h * 4 - b.y[1], y: b.x[0], z: b.z[0]})] = {...it, r: ((it.r ?? 0) + 1) % 4}; }
+  for (const k in s.data.lines) {
+    const p = parse(k), [q, e] = lineEnds(k), f = p.rest[3], c = f === 'y' ? e : q;
+    o.lines[lineKey({x: h * 4 - 1 - c.y, y: c.x, z: c.z}, f === 'x' ? 'y' : f === 'y' ? 'x' : 'z', p.rest[4])] = s.data.lines[k];
+  }
   return {...s, data: o, size: [h, w, t]};
 }
 function* placed(s, at) {
@@ -105,18 +139,19 @@ function* placed(s, at) {
 /* ---------- Lectura de archivos ---------- */
 function clean(raw) {
   const o = empty(); let lost = 0;
-  const shape = {cells: 0, faces: 1, devs: 3};
+  const shape = {cells: 0, faces: 1, devs: 3, lines: 5};
   for (const L of LAYERS) for (const [k, v] of Object.entries(raw?.[L] ?? {})) {
     const p = k.split(','), r = p.slice(3), def = v && Object.hasOwn(PIECES, v.t) ? PIECES[v.t] : null;
     const ok = def && LAYER_OF[def.layer] === L && r.length === shape[L] && p.slice(0, 3).every(n => /^-?\d{1,4}$/.test(n)) &&
-      (L !== 'faces' || AX.includes(r[0])) && (L !== 'devs' || r.every(n => /^[0-3]$/.test(n)));
+      (L !== 'faces' || AX.includes(r[0])) && (L !== 'devs' && L !== 'lines' || r.slice(0, 3).every(n => /^[0-3]$/.test(n))) && (L !== 'lines' || AX.includes(r[3]) && r[4] === def.k);
     if (!ok) { lost++; continue; }
     const s = Number.isInteger(v.s) ? Math.min(def.st.length, Math.max(1, v.s)) : def.st.length;
     o[L][p.map((n, i) => i < 3 ? +n : n).join()] = L === 'devs' ? {t: v.t, s, r: [1, 2, 3].includes(v.r) ? v.r : 0} : {t: v.t, s};
+    if (L === 'lines' && PAINTS[v.p]) o.lines[p.map((n, i) => i < 3 ? +n : n).join()].p = v.p;
   }
   return {data: o, lost};
 }
-const makeDoc = (kind, name, data = empty()) => ({id: uid(), kind, name, data, updated: Date.now()});
+const makeDoc = (kind, name, data = empty()) => ({id: uid(), kind, name, data: {...empty(), ...data}, updated: Date.now()});
 function download(name, obj) {
   const a = el('a', {href: URL.createObjectURL(new Blob([JSON.stringify(obj, null, 1)], {type: 'application/json'})), download: name.replace(/[^\p{L}\p{N} _-]/gu, '').trim().replace(/ +/g, '_') + '.json'});
   a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
@@ -163,15 +198,46 @@ function target(v, mx, my, shift) {
   const k = a.flip && PIECES[piece].k === 'door' ? 2 : 1;
   const e = [[fu, a.U, false], [1 - fu, a.U, true], [fn * k, a.V, false], [(1 - fn) * k, a.V, true]].sort((q, r) => q[0] - r[0])[0];
   const edge = e[0] < .24, high = (depth[v.id] === 'high') !== !!shift;
-  const axis = edge ? e[1] : a.W, hi = edge ? e[2] : high;
+  const axis = edge ? e[1] : a.W, hi = edge ? e[2] : high; // high: cara elegida para el centro
   const at = {[a.U]: U * 4, [a.V]: N * 4}, m = PIECES[piece].dim ? dimOf(made()) : {x: 1, y: 1, z: 1};
   const dev = smallKey({[a.U]: Math.round(at[a.U] - m[a.U] / 2), [a.V]: Math.round(at[a.V] - m[a.V] / 2), [a.W]: a.w * 4 + (high ? 4 - m[a.W] : 0)});
-  return {v, a, u, n, p, edge, axis, hi, cell: key(p), face: faceKey(p, axis, hi), dev, at};
+  return {v, a, u, n, p, edge, axis, hi, high, cell: key(p), face: faceKey(p, axis, hi), dev, at, mx, my};
 }
 /* Máquina bajo el cursor; si hay varias, la más pequeña. */
 const devAt = t => Object.keys(doc.data.devs).map(k => [k, devBox(k, doc.data.devs[k])])
   .filter(([, b]) => inSlice(b, t.a) && [t.a.U, t.a.V].every(x => t.at[x] >= b[x][0] && t.at[x] < b[x][1]))
   .sort((p, q) => AX.reduce((n, x) => n * (p[1][x][1] - p[1][x][0]), 1) - AX.reduce((n, x) => n * (q[1][x][1] - q[1][x][0]), 1))[0]?.[0];
+/* Separación entre cables, gas y líquido para que no se tapen si comparten casilla. */
+const LANE = {e: -.24, g: 0, l: .24};
+/* Posición en pantalla del centro de una casilla de 0,5 m. */
+const lineXY = (v, a, q, kind) => { const o = LANE[kind] * v.s / 4; return [px(v, (q[a.U] + .5) / 4) + o, py(v, a, (q[a.V] + .5) / 4) + o]; };
+const lineSeen = (k, a) => lineEnds(k).some(q => Math.floor(q[a.W] / 4) === a.w) && (parse(k).rest[3] === a.W || Math.floor(lineEnds(k)[0][a.W] / 4) === a.w);
+const lineShown = k => $(k.endsWith('e') ? 'seeE' : 'seeP').checked;
+function lineAt(t) {
+  let best = null, d0 = Math.max(6, t.v.s * .09);
+  for (const k in doc.data.lines) {
+    if (!lineShown(k) || !lineSeen(k, t.a)) continue;
+    const [[x1, y1], [x2, y2]] = lineEnds(k).map(q => lineXY(t.v, t.a, q, k.slice(-1))), dx = x2 - x1, dy = y2 - y1, n = dx * dx + dy * dy;
+    const f = n ? Math.max(0, Math.min(1, ((t.mx - x1) * dx + (t.my - y1) * dy) / n)) : 0, d = Math.hypot(t.mx - x1 - f * dx, t.my - y1 - f * dy);
+    if (d < d0) { d0 = d; best = k; }
+  }
+  return best;
+}
+/* Casilla de 0,5 m bajo el cursor. Si ya pasa por ahí una línea del mismo tipo, se engancha a su altura. */
+function lineNode(t) {
+  const kind = PIECES[piece].k, u = Math.floor(t.at[t.a.U]), n = Math.floor(t.at[t.a.V]), lo = t.a.w * 4;
+  const used = new Set(); for (const k in doc.data.lines) if (k.endsWith(kind)) for (const q of lineEnds(k)) used.add(nodeId(q, ''));
+  const base = pos(t.a, u, n, lo + (t.high ? 3 : 0));
+  for (const w of t.high ? [3, 2, 1, 0] : [0, 1, 2, 3]) { const q = mod(base, t.a.W, lo + w); if (used.has(nodeId(q, ''))) return {...q, hit: true}; }
+  return base;
+}
+/* Recorrido en L entre dos casillas; si la última es de otra línea a otra altura, sube o baja hasta ella. */
+function lineRoute(a, from, to, first) {
+  const kind = PIECES[piece].k, keys = []; let q = {x: from.x, y: from.y, z: from.z};
+  for (const ax of [...(first === a.V ? [a.V, a.U] : [a.U, a.V]), ...(to.hit ? [a.W] : [])])
+    while (q[ax] !== to[ax]) { const up = to[ax] > q[ax], n = mod(q, ax, q[ax] + (up ? 1 : -1)); keys.push(lineKey(up ? q : n, ax, kind)); q = n; }
+  return keys;
+}
 const SIDE = {x: ['Oeste', 'Este'], y: ['Norte', 'Sur'], z: ['Suelo', 'Techo']};
 function what(t) {
   const d = doc.data, r = [`x ${t.p.x}, y ${t.p.y}, planta ${t.p.z}`];
@@ -179,6 +245,8 @@ function what(t) {
   if (c) r.push(PIECES[c.t].n + (c.s < PIECES[c.t].st.length ? ` (fase ${c.s})` : ''));
   if (PIECES[piece].layer === 'face' || f) r.push(SIDE[t.axis][+t.hi] + ': ' + (f ? PIECES[f.t].n : 'libre'));
   const dv = devAt(t); if (dv) r.push(PIECES[d.devs[dv].t].n);
+  const ln = lineAt(t);
+  if (ln) { const it = d.lines[ln], P = PIECES[it.t], n = lineCells(network(ln)).size; r.length = 0; r.push(P.n + (P.info ? `, ${P.info}` : ''), `línea de ${fmt(n / 2)} m`, it.p === undefined ? 'sin pintar' : PAINTS[it.p][0].toLowerCase()); }
   return r.join(' · ');
 }
 
@@ -201,13 +269,14 @@ function paint(t) {
 function erase(t) {
   const d = doc.data;
   const m = devAt(t); if (m) return delete d.devs[m];
+  const ln = lineAt(t); if (ln) return delete d.lines[ln];
   if (t.edge && d.faces[t.face]) return delete d.faces[t.face];
   if (d.cells[t.cell]) return delete d.cells[t.cell];
   if (!t.edge) delete d.faces[t.face];
 }
 function rectKeys(a, b) {
   const L = LAYER_OF[PIECES[piece].layer], ax = a.a, out = [];
-  if (L === 'devs') return [[L, b.dev]];
+  if (L === 'devs') return clashes(b.dev, made()).length ? [] : [[L, b.dev]];
   const [u0, u1] = [a.u, b.u].sort((p, q) => p - q), [n0, n1] = [a.n, b.n].sort((p, q) => p - q);
   // En una sola fila que sigue el borde pulsado se traza una línea; si no, el perímetro.
   const line = a.edge && (a.axis === ax.U ? u0 === u1 : n0 === n1);
@@ -292,6 +361,8 @@ for (const v of Object.values(views)) {
     if (e.button) return;
     if (stamp) return placeStamp(t);
     if (tool === 'cut') { if (v.id === 'plan') { drag = {v, mode: 'cut'}; cut.x = t.p.x; cut.y = t.p.y; } else setLevel(t.p.z); return refresh(); }
+    if (tool === 'color') { const k = lineAt(t); if (!k) return toast('Pulsa sobre un cable o una tubería para pintar toda su línea.'); return edit(() => { for (const q of network(k)) color === null ? delete doc.data.lines[q].p : doc.data.lines[q].p = color; }); }
+    if (PIECES[piece].layer === 'line' && (tool === 'paint' || tool === 'rect')) { const n = lineNode(t); begin(); drag = {v, mode: 'line', a: t.a, from: n, to: n, high: t.high}; return draw(); }
     drag = {v, mode: tool, x, y, from: t, to: t};
     if (tool === 'select') { drag.keepW = sel && drag.v.id !== sel.by ? sel[t.a.W] : null; sel = {...boxFrom(t, t), by: v.id}; }
     else { begin(); if (tool === 'paint') paint(t); if (tool === 'erase') erase(t); }
@@ -312,6 +383,11 @@ for (const v of Object.values(views)) {
     if (drag?.mode === 'pan') { v.ox += x - drag.x; v.oy += y - drag.y; drag.x = x; drag.y = y; sync(v); }
     else if (drag?.mode === 'cut') { cut.x = t.p.x; cut.y = t.p.y; renderBars(); }
     else if (drag?.mode === 'select') sel = {...boxFrom(drag.from, t), by: v.id};
+    else if (drag?.mode === 'line') {
+      const n = lineNode(t), a = drag.a; drag.to = n.hit ? n : mod(n, a.W, drag.from[a.W]);
+      const du = Math.abs(n[a.U] - drag.from[a.U]), dn = Math.abs(n[a.V] - drag.from[a.V]);
+      if (!du && !dn) drag.first = null; else drag.first ??= dn > du ? a.V : a.U;
+    }
     else if (drag?.mode === 'rect') drag.to = t;
     else if (drag) { // Se recorren los puntos intermedios para no dejar huecos al mover rápido.
       const n = Math.max(1, Math.ceil(Math.hypot(x - drag.x, y - drag.y) / (v.s / 5)));
@@ -325,7 +401,14 @@ for (const v of Object.values(views)) {
     if (!drag || drag.v !== v) return;
     if (e.type === 'pointercancel') { cancelDrag(); return refresh(); }
     if (drag.mode === 'rect') for (const [L, k] of rectKeys(drag.from, drag.to)) put(L, k);
-    if (hover && ['paint', 'erase', 'rect'].includes(drag.mode)) follow(hover);
+    if (drag.mode === 'line') {
+      const keys = lineRoute(drag.a, drag.from, drag.to, drag.first), L = doc.data.lines, kind = PIECES[piece].k;
+      if (!keys.length) toast('Arrastra para trazar la línea.');
+      // Prolongar una línea pintada mantiene su color.
+      const from = AX.flatMap(a => [lineKey(drag.from, a, kind), lineKey(mod(drag.from, a, drag.from[a] - 1), a, kind)]).find(k => L[k]), p = from && L[from].p;
+      for (const k of keys) { const q = L[k]?.p ?? p; L[k] = {t: piece, s: 1}; if (q !== undefined) L[k].p = q; }
+    }
+    if (hover && ['paint', 'erase', 'rect', 'line'].includes(drag.mode)) follow(hover);
     drag = null; commit(); refresh();
   };
   c.addEventListener('pointerup', up); c.addEventListener('pointercancel', up);
@@ -473,6 +556,25 @@ function render(v) {
     g.globalAlpha = 1;
   };
 
+  /* Tramo de línea. Cable: trazo fino. Gas: tubo. Líquido: tubo con guiones blancos. Aislada: funda exterior. */
+  const lineSeg = (k, it, pass, glow) => {
+    const P = PIECES[it.t], kind = k.slice(-1), z = Math.max(.55, Math.min(1.5, s / 60)), w = P.w * z, ends = lineEnds(k), pts = ends.map(q => lineXY(v, a, q, kind));
+    const col = it.p === undefined ? P.c : PAINTS[it.p][1]; g.lineCap = 'round';
+    if (parse(k).rest[3] === a.W) { // cambia de altura: círculo con punto
+      if (pass !== 4) return; const R = w / 2 + 3.5 * z; g.beginPath(); g.arc(...pts[0], R, 0, 7); g.fillStyle = col; g.fill(); g.strokeStyle = C.ink; g.lineWidth = 1.2; g.stroke();
+      g.beginPath(); g.arc(...pts[0], R * .35, 0, 7); g.fillStyle = C.bg; g.fill();
+    } else {
+      const go = (width, color) => { g.lineWidth = width; g.strokeStyle = color; line(...pts[0], ...pts[1]); };
+      if (pass === 0) { if (glow) go(w + 9, C.hot); go(w + (P.ins ? 6 * z : 0) + 2, C.ink); }
+      if (pass === 1 && P.ins) go(w + 6 * z, C.bg);
+      if (pass === 2 && P.ins) go(w + 1.5, C.ink);
+      if (pass === 3) go(w, col);
+      if (pass === 4 && kind === 'l') { g.setLineDash([3 * z, 5 * z]); go(1.6 * z, '#fff'); g.setLineDash([]); }
+    }
+    g.lineCap = 'butt';
+  };
+  const drawLines = (list, glow) => { for (const kind of 'lge') for (const pass of [0, 1, 2, 3, 4]) for (const [k, it] of list) if (k.endsWith(kind)) lineSeg(k, it, pass, glow?.has(k)); };
+
   /* De lo más lejano a lo más cercano */
   const slice = [], touch = new Map(), faces = [];
   for (const k in d.cells) {
@@ -487,9 +589,11 @@ function render(v) {
   const open = [...touch.values()].filter(([u, n]) => !d.cells[key(pos(a, u, n))]);
   for (const [u, n] of open) backdrop(u, n);
   for (const [p, it] of slice) frame(p[a.U], p[a.V], it);
-  for (const k in d.devs) if (inSlice(devBox(k, d.devs[k]), a)) device(k, d.devs[k]);
   for (const [p, f, it] of faces) if (PIECES[it.t].k !== 'door' && complete(it)) wallBack(p, f);
   for (const door of [false, true]) for (const [p, f, it] of faces) if ((PIECES[it.t].k === 'door') === door) edgeFace(p, f, it);
+  const pointed = tool === 'color' && !stamp && hover ? lineAt(hover) : null;
+  drawLines(Object.entries(d.lines).filter(([k]) => lineShown(k) && lineSeen(k, a) && lineEnds(k).some(q => q[a.U] >= u0 * 4 && q[a.U] <= u1 * 4 && q[a.V] >= n0 * 4 && q[a.V] <= n1 * 4)), pointed && network(pointed));
+  for (const k in d.devs) if (inSlice(devBox(k, d.devs[k]), a)) device(k, d.devs[k]);
   if (v.id === 'cut' || $('ceil').checked) for (const [u, n] of open) front(u, n);
 
   /* Línea de corte de la otra vista, con la flecha hacia donde mira */
@@ -509,6 +613,7 @@ function render(v) {
       const b = devBox(k, it); if (!inSlice(b, a)) return; device(k, it, .75);
       if (clashes(k, it).length) red([X(b[a.U][0] / 4), Math.min(Y(b[a.V][0] / 4), Y(b[a.V][1] / 4)), (b[a.U][1] - b[a.U][0]) * s / 4, (b[a.V][1] - b[a.V][0]) * s / 4]); return;
     }
+    if (L === 'lines') { if (lineSeen(k, a)) { g.globalAlpha = .7; drawLines([[k, it]]); g.globalAlpha = 1; } return; }
     if (L === 'faces' && f === a.W) {
       const far = p[a.W] === a.w + (a.far === 'high' ? 1 : 0); if (p[a.W] !== a.w && p[a.W] !== a.w + 1) return;
       g.strokeStyle = PIECES[it.t].c; g.lineWidth = 3; g.setLineDash(far ? [] : [6, 4]); g.strokeRect(...box(p[a.U], p[a.V], s * .2)); g.setLineDash([]); return;
@@ -524,6 +629,9 @@ function render(v) {
     const sz = {x: stamp.size[0], y: stamp.size[1], z: stamp.size[2]};
     g.strokeStyle = C.hot; g.lineWidth = 2; g.setLineDash([7, 4]);
     g.strokeRect(X(at[a.U]), Math.min(Y(at[a.V]), Y(at[a.V] + sz[a.V])), sz[a.U] * s, sz[a.V] * s); g.setLineDash([]);
+  } else if (drag?.mode === 'line') { if (drag.v === v) drawLines(lineRoute(drag.a, drag.from, drag.to, drag.first).filter(k => lineSeen(k, a)).map(k => [k, preview])); }
+  else if (mine && PIECES[piece].layer === 'line' && (tool === 'paint' || tool === 'rect')) {
+    const n = lineNode(mine), [x, y] = lineXY(v, a, n, PIECES[piece].k); g.beginPath(); g.arc(x, y, n.hit ? 7 : 4, 0, 7); g.fillStyle = PIECES[piece].c; g.fill(); if (n.hit) { g.strokeStyle = C.ink; g.lineWidth = 2; g.stroke(); }
   } else if (drag?.mode === 'rect' && drag.v === v) for (const [L, k] of rectKeys(drag.from, drag.to)) ghost(L, k, preview);
   else if (mine && !drag && (tool === 'paint' || tool === 'rect')) { const L = LAYER_OF[PIECES[piece].layer]; ghost(L, L === 'cells' ? mine.cell : L === 'faces' ? mine.face : mine.dev, preview); }
   else if (mine && tool === 'erase') { g.strokeStyle = '#d3202c'; g.lineWidth = 2; g.strokeRect(...box(mine.u, mine.n, 2)); }
@@ -537,7 +645,7 @@ function render(v) {
   const rule = a.flip ? 60 : 26, step = s < 26 ? 5 : 1; g.globalAlpha = .9; g.fillStyle = C.bg; g.fillRect(0, 0, W, 20); g.fillRect(0, 0, rule, H); g.globalAlpha = 1;
   for (let u = u0; u <= u1; u++) if (u % step === 0 && X(u) + s / 2 > rule + 8) text(u, X(u) + s / 2, 11, 12, C.mute, 'center', 400);
   for (let n = n0; n <= n1; n++) if (n % step === 0 && top(n) + s / 2 > 28) text(a.flip ? 'Planta ' + n : n, 5, top(n) + s / 2, 12, n === level && a.flip ? C.hot : C.mute, 'left', n === level && a.flip ? 600 : 400);
-  v.where.textContent = mine ? what(mine) : v.id === 'plan' ? 'Norte arriba · casilla de 2 m' : cut.dir === 'x' ? 'Mirando al norte' : 'Mirando al este';
+  v.where.textContent = drag?.mode === 'line' && drag.v === v ? `${fmt(lineRoute(drag.a, drag.from, drag.to, drag.first).length / 2)} m` : mine ? what(mine) : v.id === 'plan' ? 'Norte arriba · casilla de 2 m' : cut.dir === 'x' ? 'Mirando al norte' : 'Mirando al este';
 }
 
 /* ---------- Iconos: se descargan de la wiki una vez y se guardan en el navegador ---------- */
@@ -569,6 +677,7 @@ async function loadIcons() {
   if (icoBusy) return; icoBusy = true;
   try { idb ??= await openDb(); } catch { /* sin almacenamiento: solo en línea */ }
   if (idb) await Promise.all(NAMES.filter(n => !icons.has(n)).map(async n => { try { const b = await req(idb.transaction('i').objectStore('i').get(n)); if (b) await useBlob(n, b, false); } catch {} }));
+  for (const n of NAMES) if (!icons.has(n) && globalThis.ICONOS?.[n]) try { icons.set(n, await loadImg(globalThis.ICONOS[n])); saved.add(n); } catch {} // incluidos en el HTML
   showIcons();
   const todo = NAMES.filter(n => !saved.has(n)); let done = 0;
   const work = async () => { for (let n; (n = todo.shift());) { try { await getIcon(n); } catch {} $('icoState').textContent = `Descargando iconos: ${++done}…`; } };
@@ -596,7 +705,7 @@ const pressed = (b, on) => (b.setAttribute('aria-pressed', on), b);
 const btn = (text, fn, props) => { const b = el('button', {textContent: text, ...props}); b.onclick = fn; return b; };
 function setTool(t) { tool = t; stamp = null; refresh(); }
 function setLevel(n) { level = Math.max(-99, Math.min(99, n)); refresh(); }
-function setPiece(id) { piece = id; stage = PIECES[id].st.length; stamp = null; if (tool !== 'rect' || PIECES[id].layer === 'dev' || PIECES[id].k === 'door') tool = 'paint'; renderPalette(); refresh(); }
+function setPiece(id) { piece = id; stage = PIECES[id].st.length; stamp = null; if (tool !== 'rect' || PIECES[id].layer === 'dev' || PIECES[id].layer === 'line' || PIECES[id].k === 'door') tool = 'paint'; renderPalette(); refresh(); }
 function renderPalette() {
   const box = $('palette'), P = PIECES[piece], st = $('stage'), q = $('find').value.trim().toLowerCase(), groups = new Map(); box.replaceChildren();
   for (const [id, p] of Object.entries(PIECES)) {
@@ -655,7 +764,8 @@ function renderDocs() {
 const fmt = n => n.toLocaleString('es', {maximumFractionDigits: 1});
 function renderMats() {
   const items = {}, ing = {}, unknown = [];
-  for (const L of LAYERS) for (const it of Object.values(doc.data[L])) PIECES[it.t].st.slice(0, it.s).forEach(st => { for (const k in st) items[k] = (items[k] ?? 0) + st[k]; });
+  for (const t of lineCells().values()) items[PIECES[t].it] = (items[PIECES[t].it] ?? 0) + 1;
+  for (const L of LAYERS) if (L !== 'lines') for (const it of Object.values(doc.data[L])) PIECES[it.t].st.slice(0, it.s).forEach(st => { for (const k in st) items[k] = (items[k] ?? 0) + st[k]; });
   for (const k in items) if (ITEMS[k].ing) for (const i in ITEMS[k].ing) ing[i] = (ing[i] ?? 0) + ITEMS[k].ing[i] * items[k]; else unknown.push(ITEMS[k].n);
   const table = rows => el('table', {}, el('tbody', {}, ...rows.map(([i, n, q]) => el('tr', {}, el('td', {}, icon(i, '#8a939b')), el('td', {textContent: n}), el('td', {textContent: q})))));
   const ore = Object.keys(ing).filter(i => INGOTS[i].ore).map(i => { const o = ORES[INGOTS[i].ore]; return [o.ico, o.n, fmt(ing[i]) + ' g']; });
@@ -666,7 +776,7 @@ function renderMats() {
   if (ore.length) box.append(el('h3', {textContent: 'Mena para los lingotes simples'}), table(ore));
   if (ing.steel) box.append(el('p', {className: 'note'}, icon(ORES.coal.ico, '#444'), 'El acero se funde aparte, con 3 partes de mena de hierro y 1 de carbón.'));
   if (unknown.length) box.append(el('p', {className: 'note', textContent: 'Sin coste en lingotes en la wiki: ' + unknown.join(', ') + '.'}));
-  box.append(el('p', {className: 'note', textContent: 'Costes de la wiki. En paredes y ventanas se cuenta el acabado de un solo lado, y en las máquinas solo el kit.'}));
+  box.append(el('p', {className: 'note', textContent: 'Costes de la wiki. En paredes y ventanas se cuenta el acabado de un solo lado, y en las máquinas solo el kit. En cables y tuberías se cuenta una unidad por casilla de 0,5 m.'}));
 }
 function renderSel() {
   $('selBox').hidden = !sel; if (!sel) return;
@@ -679,6 +789,8 @@ function renderSel() {
 function renderBars() {
   $('lv').textContent = level; $('ct').textContent = cut.dir === 'x' ? 'y ' + cut.y : 'x ' + cut.x;
   $('tools').replaceChildren(...TOOLS.map(([id, n, k]) => pressed(btn(n, () => setTool(id), {title: k}), !stamp && tool === id)));
+  $('colors').hidden = tool !== 'color' || !!stamp;
+  $('colors').replaceChildren(el('span', {textContent: 'Color de la línea:'}), ...[...PAINTS.keys(), null].map(i => pressed(btn(i === null ? 'Sin pintar' : '', () => { color = i; refresh(); }, i === null ? {} : {className: 'sw', title: PAINTS[i][0], ariaLabel: PAINTS[i][0], style: `--c:${PAINTS[i][1]}`}), color === i)));
   $('cutDir').replaceChildren(...[['x', 'Oeste–este'], ['y', 'Norte–sur']].map(([d, n]) => pressed(btn(n, () => { cut.dir = d; center(); refresh(); }), cut.dir === d)));
   document.querySelectorAll('[data-depth]').forEach(s => { const v = s.dataset.depth, a = axes(views[v]); s.title = 'Qué cara se usa al pulsar en el centro de una casilla'; s.replaceChildren(...['low', 'high'].map(d => pressed(btn(a[d], () => { depth[v] = d; refresh(); }), depth[v] === d))); });
   $('bUndo').disabled = !undo.length; $('bRedo').disabled = !redo.length;
@@ -688,7 +800,7 @@ function renderBars() {
 function refresh() { renderBars(); renderSel(); renderMats(); draw(); }
 
 $('stage').onchange = () => { stage = +$('stage').value; draw(); };
-$('ceil').onchange = draw; $('find').oninput = renderPalette;
+$('ceil').onchange = $('seeE').onchange = $('seeP').onchange = draw; $('find').oninput = renderPalette;
 $('link').onchange = () => { sync(views.plan); draw(); };
 const zoomBy = f => { const v = views.plan; zoom(v, v.cv.clientWidth / 2, v.cv.clientHeight / 2, f); if ($('link').checked) sync(v); draw(); };
 $('zIn').onclick = () => zoomBy(1.25); $('zOut').onclick = () => zoomBy(.8); $('zFit').onclick = () => { center(); draw(); };
