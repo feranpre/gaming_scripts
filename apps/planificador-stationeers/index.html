@@ -71,6 +71,9 @@ td:last-child{text-align:right;font-variant-numeric:tabular-nums;padding-left:8p
 td .ico{width:24px;height:24px}
 .lims{display:grid;grid-template-columns:auto 1fr 1fr;gap:5px 6px;align-items:center;margin:8px 0}
 .lims input{width:100%}
+.zone{border-left:5px solid var(--c);padding:4px 0 4px 8px;margin-bottom:6px}
+.zone>.row{flex-wrap:nowrap}.zone input[type=text]{flex:1;font-weight:600}
+.zone .sw{width:24px;height:24px}.zone>div:last-child{margin-top:8px}
 .key{display:grid;grid-template-columns:30px 1fr;gap:6px 8px;align-items:center;font-size:13px}
 .key svg{width:28px;height:28px;color:var(--ink)}
 #toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:var(--ink);color:var(--panel);padding:9px 14px;border-radius:8px;max-width:min(90vw,560px);z-index:9}
@@ -137,7 +140,7 @@ summary{cursor:pointer}
     <div class="vbar"><b>Planta</b>
       <button id="lvDown" aria-label="Bajar una planta" title="AvPág">−</button><span class="num" id="lv"></span><button id="lvUp" aria-label="Subir una planta" title="RePág">+</button>
       <span class="seg" data-depth="plan" role="group" aria-label="Cara al pulsar en el centro"></span>
-      <span class="row" role="group" aria-label="Mostrar" style="gap:2px 8px"><label><input type="checkbox" id="ceil" checked> techo</label><label><input type="checkbox" id="seeE" checked> cables</label><label><input type="checkbox" id="seeP" checked> tuberías</label><label><input type="checkbox" id="seeC" checked> conexiones</label></span>
+      <span class="row" role="group" aria-label="Mostrar" style="gap:2px 8px"><label><input type="checkbox" id="ceil" checked> techo</label><label><input type="checkbox" id="seeE" checked> cables</label><label><input type="checkbox" id="seeP" checked> tuberías</label><label><input type="checkbox" id="seeC" checked> conexiones</label><label title="H"><input type="checkbox" id="seeZ" checked> zonas</label></span>
       <span class="seg" role="group" aria-label="Zoom"><button id="zOut" aria-label="Alejar">−</button><button id="zFit" title="Ajustar al plano">Ajustar</button><button id="zIn" aria-label="Acercar">+</button></span>
       <label title="Al editar en una vista, la otra salta a ese punto. Comparten el zoom."><input type="checkbox" id="link" checked> Enlazar vistas</label>
       <span class="where" id="wPlan"></span></div>
@@ -161,8 +164,12 @@ summary{cursor:pointer}
     <p class="note" id="selWhat"></p>
     <div class="lims" id="lims"></div>
     <div class="row"><input id="secName" placeholder="Nombre de la sección" aria-label="Nombre de la sección" maxlength="80" style="flex:1"><button id="bSaveSec">Guardar sección</button></div>
-    <div class="row"><button id="bTurn" title="G">Girar</button><button id="bCopy" title="Ctrl+C">Copiar</button><button id="bCutSel" title="Ctrl+X">Mover</button><button id="bDelSel" title="Supr">Borrar</button><button id="bUnsel" title="Esc">Quitar</button></div>
+    <div class="row"><button id="bTurn" title="G">Girar</button><button id="bCopy" title="Ctrl+C">Copiar</button><button id="bCutSel" title="Ctrl+X">Mover</button><button id="bDelSel" title="Supr">Borrar</button><button id="bZone">Crear zona</button><button id="bUnsel" title="Esc">Quitar</button></div>
   </div>
+  <h2>Zonas</h2>
+  <p class="note" id="zoneHelp">Pulsa «Zona» y arrastra sobre el plano para marcar una y ponerle título. La tecla H las oculta y las vuelve a mostrar.</p>
+  <div id="zones"></div>
+  <datalist id="zoneNames"><option value="Airlock"><option value="Greenhouse"><option value="Producción"><option value="Energía"><option value="Atmósfera"><option value="Almacén"><option value="Dormitorio"><option value="Hangar"></datalist>
   <h2>Cómo leer el plano</h2>
   <div class="key">
     <svg viewBox="0 0 28 28"><defs><pattern id="h" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d="M0 0V6" stroke="#3f505e" stroke-width="2"/></pattern></defs><rect x="2" y="2" width="24" height="24" fill="#6f8496"/><rect x="2" y="2" width="24" height="24" fill="url(#h)" stroke="currentColor" stroke-width="2"/></svg><span>Frame completo, cortado por la vista</span>
@@ -196,7 +203,7 @@ summary{cursor:pointer}
   <input type="file" id="fIco" accept="image/*" multiple hidden>
   <h2>Atajos</h2>
   <p class="note"><b>Moverse:</b> flechas, arrastrar con el botón derecho, o dos dedos. <b>Zoom:</b> + y −, rueda del ratón, o pellizco. Las teclas actúan sobre la vista en la que está el ratón.</p>
-  <p class="note">Mayús: usar la otra cara (techo o suelo). G: girar la máquina seleccionada, la que está bajo el ratón o la que vas a colocar. E: borrar. P: pintar una línea. [ y ]: ocultar las barras. Re Pág y Av Pág: cambiar de planta.</p>
+  <p class="note">Mayús: usar la otra cara (techo o suelo). G: girar la máquina seleccionada, la que está bajo el ratón o la que vas a colocar. E: borrar. P: pintar una línea. Z: marcar una zona. H: ocultar o mostrar las zonas. [ y ]: ocultar las barras. Re Pág y Av Pág: cambiar de planta.</p>
 </aside>
 
 <dialog id="dDocs"><h2>Tus planos</h2><div id="docs"></div>

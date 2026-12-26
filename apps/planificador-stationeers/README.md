@@ -25,6 +25,10 @@ Elige el tipo y arrastra: traza una L por la rejilla de 0,5 m. Si empiezas o ter
 
 Las máquinas muestran sus conexiones: flechas grises (objetos), amarillas (gas) y azules (líquido), y puntos de corriente y datos. Al empezar o soltar una línea cerca de una conexión de su tipo, se engancha. El tipo y el sentido son los del juego; el lugar en la máquina es orientativo.
 
+## Zonas
+
+«Zona» marca un área arrastrando y le pone título y color. Son anotaciones: no cambian lo construido ni los materiales. Cada una ocupa la planta en la que se dibuja; en el panel «Zonas» se amplía a más plantas. La casilla «zonas» (H) las oculta todas, y cada una tiene la suya. Las que caben enteras en una selección se copian, se mueven y se guardan en la sección con ella.
+
 ## Secciones
 
 Con «Seleccionar» marca una zona, ajusta los límites y pulsa «Guardar sección». «Colocar» la inserta en cualquier plano. Al colocarla se copia: cambiar después la sección no cambia lo ya colocado.
