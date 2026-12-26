@@ -13,7 +13,9 @@ Los planos se guardan en el navegador. Exporta a archivo lo que no quieras perde
 
 - Un **frame** ocupa la casilla entera (2 m): bloque relleno. Incompleto, trazo discontinuo.
 - Una **pared, ventana o puerta** va en una cara: línea. Pulsa cerca de un borde para usar esa cara, o en el centro para usar suelo o techo (fondo o frente en el corte).
-- En planta, la marca de arriba a la derecha es el techo y la de abajo a la izquierda el suelo: rellena si es frame, hueca si es wall.
+- En planta, el suelo se ve como fondo (liso si es frame, rayado si es pared) y el techo como marca en la esquina (rellena o hueca). Una puerta es un hueco con dos hojas.
+- Las vistas están enlazadas: al editar en una, la otra pasa por ese punto, con el mismo zoom.
+- Las máquinas ocupan su medida real en la rejilla de 0,5 m. Las marcadas como `aprox` en `datos.js` son estimaciones.
 
 ## Secciones
 
@@ -24,4 +26,4 @@ Con «Seleccionar» marca una zona, ajusta los límites y pulsa «Guardar secci�
 - `datos.js`: piezas, costes e iconos. Aquí se añaden piezas nuevas.
 - `app.js`: editor. `sw.js`: copia para usar sin conexión; sube la versión de `APP` si cambia la lista de archivos.
 
-Los iconos son de la [wiki de Stationeers](https://stationeers-wiki.com) y no se incluyen en el repositorio.
+Los iconos son de la [wiki de Stationeers](https://stationeers-wiki.com) y no se incluyen. La aplicación los busca en este orden: guardados en el navegador, carpeta `iconos/` junto a `index.html`, y la wiki.
