@@ -3,9 +3,11 @@
    cells["x,y,z"]           pieza que ocupa la casilla entera (frames)
    faces["x,y,z,eje"]       pieza en una cara: eje x = cara oeste, y = cara norte, z = suelo.
                             La cara este/sur/techo es la oeste/norte/suelo de la casilla vecina.
-   devs["x,y,z,a,b,c"]      equipo en la rejilla de 0,5 m (a, b, c de 0 a 3).
+   Rejilla pequeña: sus puntos están cada 0,5 m, y el 0 de cada casilla cae justo en su borde, dentro de la pared.
+   Entre dos bordes quedan tres puntos (1, 2 y 3): por eso caben tres equipos pequeños por lado, no cuatro.
+   devs["x,y,z,a,b,c"]      equipo en la rejilla pequeña (a, b, c de 0 a 3); los de un solo punto no usan el borde.
                             La clave es la esquina oeste/norte/suelo; r son los giros de 90° (0 = frente al sur).
-   lines["x,y,z,a,b,c,eje,k"] tramo de cable o tubería desde esa casilla de 0,5 m hasta la siguiente en el eje;
+   lines["x,y,z,a,b,c,eje,k"] tramo de cable o tubería desde ese punto hasta el siguiente en el eje;
                             k = e (eléctrico), g (gas) o l (líquido); p = pintura.
    zones [{id, n, c, h, x, y, z}] zonas con título: nombre, color, oculta y límites [desde, hasta] en casillas. Solo son anotaciones. */
 const $ = id => document.getElementById(id);
@@ -121,6 +123,38 @@ function lineCells(keys = Object.keys(doc.data.lines)) {
 /* Máquinas: medidas en casillas de 0,5 m según su giro, y volumen que ocupan. */
 const dimOf = it => { const [w, d, h] = PIECES[it.t].dim; return it.r % 2 ? {x: d, y: w, z: h} : {x: w, y: d, z: h}; };
 function devBox(k, it) { const p = parse(k), m = dimOf(it), o = {}; AX.forEach((a, i) => { const n = p[a] * 4 + +p.rest[i]; o[a] = [n, n + m[a]]; }); return o; }
+const isSmall = it => Math.max(...PIECES[it.t].dim) === 1;
+/* Lados en los que una máquina toca una pared o un frame. */
+function walls(k, it) {
+  const p = parse(k), b = devBox(k, it), cells = AX.map(a => [Math.floor(b[a][0] / 4), Math.floor((b[a][1] - 1) / 4)]);
+  return [['x', 0, 'oeste'], ['x', 1, 'este'], ['y', 0, 'norte'], ['y', 1, 'sur']].filter(([a, hi]) => {
+    if ((b[a][hi] - (hi ? 0 : 1)) % 4) return false;
+    const n = {x: cells[0][hi], y: cells[1][hi], z: p.z}, o = mod(n, a, n[a] + (hi ? 1 : -1)); return doc.data.cells[key(o)] || doc.data.faces[key(hi ? o : n, a)];
+  });
+}
+/* Volumen que se dibuja, en pasos de 0,5 m. Una máquina se apoya en el suelo; un equipo pequeño llega hasta el suelo, la pared o el techo que toca. */
+function body(k, it) {
+  const b = devBox(k, it), o = Object.fromEntries(AX.map(a => [a, [b[a][0] - .5, b[a][1] - .5]])), small = isSmall(it);
+  if (b.z[0] % 4 === 1 || b.z[0] % 4 === -3) o.z = [b.z[0] - 1, b.z[1] - (b.z[1] - b.z[0] > 1 ? 1 : .5)];
+  else if (small) { const w = walls(k, it)[0]; if (w) o[w[0]][w[1]] += w[1] ? .5 : -.5; else if (b.z[1] % 4 === 0) o.z[1] += .5; }
+  return o;
+}
+/* ¿Atraviesa la máquina una pared o el lateral de un frame? c = primer punto, m = medidas. */
+function jams(c, m) {
+  const d = doc.data, span = a => { const r = []; for (let n = Math.floor(c[a] / 4); n <= Math.floor((c[a] + m[a] - 1) / 4); n++) r.push(n); return r; };
+  for (const [a, o] of [['x', 'y'], ['y', 'x']]) for (const n of span(a)) if (n * 4 >= c[a]) for (const u of span(o)) for (const z of span('z')) {
+    const q = {[a]: n, [o]: u, z}; if (d.faces[key(q, a)] || d.cells[key(q)] || d.cells[key(mod(q, a, n - 1))]) return true;
+  }
+  return false;
+}
+/* Ajusta el sitio elegido: un equipo pequeño va en uno de los tres puntos de la casilla p; una máquina se aparta de la pared. */
+function settle(c, m, p) {
+  if (c.z % 4 === 0) c.z++;
+  if (Math.max(m.x, m.y, m.z) === 1) { for (const a of AX) c[a] = Math.max(p[a] * 4 + 1, Math.min(p[a] * 4 + 3, c[a])); return c; }
+  let best = c, near = 9;
+  for (let x = -2; x <= 2; x++) for (let y = -2; y <= 2; y++) { const n = Math.abs(x) + Math.abs(y), q = {...c, x: c.x + x, y: c.y + y}; if (n < near && !jams(q, m)) { near = n; best = q; } }
+  return best;
+}
 /* Gira en su sitio una máquina ya colocada. Cuatro giros la devuelven a la misma casilla. */
 function turnDev(k) {
   const it = doc.data.devs[k], b = devBox(k, it), [w, d] = PIECES[it.t].dim, n = Math.floor((w - d) / 2) * (it.r % 2 ? -1 : 1);
@@ -153,7 +187,7 @@ function portsOf(k, it) {
 }
 const portName = q => ({'>': 'entrada de ', '<': 'salida de ', '.': ''}[q.io]) + PORT[q.type][0];
 const smallKey = q => [...AX.map(a => Math.floor(q[a] / 4)), ...AX.map(a => q[a] - Math.floor(q[a] / 4) * 4)].join();
-const inSlice = (b, a) => b[a.W][0] < a.w * 4 + 4 && b[a.W][1] > a.w * 4;
+const inSlice = (b, a) => b[a.W][0] < a.w * 4 + 4 && b[a.W][1] > a.w * 4; // b = body()
 const clashes = (k, it) => { const b = devBox(k, it); return Object.keys(doc.data.devs).filter(q => { const c = devBox(q, doc.data.devs[q]); return AX.every(a => b[a][0] < c[a][1] && c[a][0] < b[a][1]); }); };
 /* Giro de 90° a la derecha visto desde arriba. */
 function rotate(s) {
@@ -163,10 +197,10 @@ function rotate(s) {
     const p = parse(k), f = p.rest[0];
     o.faces[(f === 'x' ? [h - 1 - p.y, p.x, p.z, 'y'] : f === 'y' ? [h - p.y, p.x, p.z, 'x'] : [h - 1 - p.y, p.x, p.z, 'z']).join()] = s.data.faces[k];
   }
-  for (const k in s.data.devs) { const it = s.data.devs[k], b = devBox(k, it); o.devs[smallKey({x: h * 4 - b.y[1], y: b.x[0], z: b.z[0]})] = {...it, r: ((it.r ?? 0) + 1) % 4}; }
+  for (const k in s.data.devs) { const it = s.data.devs[k], b = devBox(k, it); o.devs[smallKey({x: h * 4 + 1 - b.y[1], y: b.x[0], z: b.z[0]})] = {...it, r: ((it.r ?? 0) + 1) % 4}; }
   for (const k in s.data.lines) {
     const p = parse(k), [q, e] = lineEnds(k), f = p.rest[3], c = f === 'y' ? e : q;
-    o.lines[lineKey({x: h * 4 - 1 - c.y, y: c.x, z: c.z}, f === 'x' ? 'y' : f === 'y' ? 'x' : 'z', p.rest[4])] = s.data.lines[k];
+    o.lines[lineKey({x: h * 4 - c.y, y: c.x, z: c.z}, f === 'x' ? 'y' : f === 'y' ? 'x' : 'z', p.rest[4])] = s.data.lines[k];
   }
   o.zones = s.data.zones.map(q => ({...q, x: [h - 1 - q.y[1], h - 1 - q.y[0]], y: q.x}));
   return {...s, data: o, size: [h, w, t]};
@@ -175,8 +209,51 @@ function* placed(s, at) {
   for (const L of LAYERS) for (const k in s.data[L]) { const p = parse(k); yield [L, [p.x + at.x, p.y + at.y, p.z + at.z, ...p.rest].join(), s.data[L][k]]; }
 }
 
+/* ---------- Planos de la rejilla anterior ----------
+   Hasta diciembre de 2026 cabían cuatro equipos por lado: el punto n ocupaba de n a n + 1 y se dibujaba 0,25 m más allá.
+   Se pasan a la rejilla actual subiendo lo que estaba en el suelo y apartando de los bordes lo que quedaría dentro de una pared.
+   Las líneas conectadas se prolongan hasta su máquina. Devuelve cuántas conexiones no se han podido mantener. */
+const looseText = n => `Rejilla nueva: revisa ${n === 1 ? 'una conexión que se ha soltado' : `${n} conexiones que se han soltado`}.`;
+function regrid(d) {
+  const keep = doc, lift = n => n + ((n % 4 + 4) % 4 < 3 ? 1 : 0), lines = {}, links = []; let loose = 0;
+  doc = {data: d};
+  try {
+    const devs = Object.entries(d.devs).sort(([, a], [, b]) => PIECES[b.t].dim.reduce((m, n) => m * n) - PIECES[a.t].dim.reduce((m, n) => m * n));
+    for (const [k, it] of devs) portsOf(k, it).forEach((q, i) => { if (d.lines[q.link]) links.push({k, it, i, from: mod(q.out, 'z', lift(q.out.z)), line: d.lines[q.link]}); });
+    for (const k in d.lines) {
+      const [p, q] = lineEnds(k), {rest} = parse(k);
+      if (rest[3] !== 'z') lines[lineKey(mod(p, 'z', lift(p.z)), rest[3], rest[4])] = d.lines[k];
+      else for (let z = lift(p.z); z < lift(q.z); z++) lines[lineKey(mod(p, 'z', z), 'z', rest[4])] = d.lines[k];
+    }
+    d.lines = lines; d.devs = {}; const moved = {}, nodes = new Set(Object.keys(lines).flatMap(k => lineEnds(k).map(q => nodeId(q, ''))));
+    for (const [k, it] of devs) {
+      const b = devBox(k, it), m = dimOf(it), c = {x: b.x[0], y: b.y[0], z: b.z[1] % 4 === 0 && b.z[0] % 4 ? b.z[0] : lift(b.z[0])}, small = isSmall(it); let best = null, near = Infinity;
+      const inside = q => { let n = 0; if (!PIECES[it.t].clamp) for (let x = 0; x < m.x; x++) for (let y = 0; y < m.y; y++) for (let z = 0; z < m.z; z++) if (nodes.has(nodeId({x: q.x + x, y: q.y + y, z: q.z + z}, ''))) n++; return n; };
+      for (let R = 3; !best; R *= 2) for (let x = -R; x <= R; x++) for (let y = -R; y <= R; y++) for (let z = -1; z <= 1; z++) {
+        const q = {x: c.x + x, y: c.y + y, z: c.z + z}, far = AX.some(a => Math.floor(q[a] / 4) !== Math.floor(b[a][0] / 4)); let n = Math.abs(x) + Math.abs(y) + 2 * Math.abs(z) + (far ? 4 : 0);
+        if (n >= near || q.z % 4 === 0 || small && (q.x % 4 === 0 || q.y % 4 === 0) || clashes(smallKey(q), it).length) continue;
+        if (!small && jams(q, m)) n += 6; n += inside(q) * .6; if (n < near) { near = n; best = q; }
+      }
+      moved[k] = smallKey(best); d.devs[moved[k]] = it;
+    }
+    const cut = cutNodes(), order = ['xyz', 'xzy', 'yxz', 'yzx', 'zxy', 'zyx'];
+    for (const {k, it, i, from, line} of links) {
+      const p = portsOf(moved[k], it)[i]; if (d.lines[p.link]) continue;
+      const mine = new Set(), used = new Set(); for (const q in d.lines) if (q.endsWith(p.kind)) for (const e of lineEnds(q)) used.add(nodeId(e, ''));
+      for (const a of AX) for (const q of [lineKey(from, a, p.kind), lineKey(mod(from, a, from[a] - 1), a, p.kind)]) if (d.lines[q]) for (const n of network(q)) for (const e of lineEnds(n)) mine.add(nodeId(e, ''));
+      const way = order.map(o => {
+        const keys = []; let q = from; const bad = () => cut.has([q.x, q.y, q.z].join()) || used.has(nodeId(q, '')) && !mine.has(nodeId(q, '')); if (cut.has([q.x, q.y, q.z].join())) return null;
+        for (const a of o) while (q[a] !== p.out[a]) { const up = p.out[a] > q[a], n = mod(q, a, q[a] + (up ? 1 : -1)); keys.push(lineKey(up ? q : n, a, p.kind)); q = n; if (bad()) return null; }
+        return [...keys, p.link];
+      }).find(Boolean);
+      if (way) for (const q of way) d.lines[q] ??= {...line}; else loose++;
+    }
+  } finally { doc = keep; }
+  return loose;
+}
+
 /* ---------- Lectura de archivos ---------- */
-function clean(raw) {
+function clean(raw, old = false) {
   const o = empty(); let lost = 0;
   const shape = {cells: 0, faces: 1, devs: 3, lines: 5};
   for (const L of LAYERS) for (const [k, v] of Object.entries(raw?.[L] ?? {})) {
@@ -193,29 +270,29 @@ function clean(raw) {
     if (!z || !AX.every(a => range(z[a]))) { lost++; continue; }
     o.zones.push({id: uid(), n: String(z.n ?? '').slice(0, 40) || 'Zona', c: ZONE_C[z.c] ? z.c : 0, h: z.h === true, x: [...z.x], y: [...z.y], z: [...z.z]});
   }
-  return {data: o, lost};
+  return {data: o, lost, loose: old ? regrid(o) : 0};
 }
-const makeDoc = (kind, name, data = empty()) => ({id: uid(), kind, name, data: {...empty(), ...data}, updated: Date.now()});
+const makeDoc = (kind, name, data = empty()) => ({id: uid(), grid: 2, kind, name, data: {...empty(), ...data}, updated: Date.now()});
 function download(name, obj) {
   const a = el('a', {href: URL.createObjectURL(new Blob([JSON.stringify(obj, null, 1)], {type: 'application/json'})), download: name.replace(/[^\p{L}\p{N} _-]/gu, '').trim().replace(/ +/g, '_') + '.json'});
   a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
-const exportDocs = (name, docs) => { cancelCarry(); download(name, {format: FORMAT, version: 1, items: docs.map(d => ({kind: d.kind, name: d.name, data: d.data}))}); };
+const exportDocs = (name, docs) => { cancelCarry(); download(name, {format: FORMAT, version: 2, items: docs.map(d => ({kind: d.kind, name: d.name, data: d.data}))}); };
 async function importFiles(files) {
-  let bases = [], secs = 0, lost = 0, bad = 0;
+  let bases = [], secs = 0, lost = 0, bad = 0, loose = 0;
   for (const f of files) try {
     const j = JSON.parse(await f.text());
     if (j.format !== FORMAT || !Array.isArray(j.items)) throw 0;
     for (const it of j.items) {
-      const c = clean(it.data), kind = it.kind === 'seccion' ? 'seccion' : 'base';
+      const c = clean(it.data, !(j.version >= 2)), kind = it.kind === 'seccion' ? 'seccion' : 'base';
       const d = makeDoc(kind, String(it.name || 'Sin nombre').slice(0, 80), c.data);
-      lost += c.lost; lib.push(d); kind === 'base' ? bases.push(d) : secs++;
+      lost += c.lost; loose += c.loose; lib.push(d); kind === 'base' ? bases.push(d) : secs++;
     }
   } catch { bad++; }
   if (bases.length) open(bases[0]);
   flush(); renderSections();
   toast([bases.length && `Planos importados: ${bases.length}.`, secs && `Secciones importadas: ${secs}. Están en «Secciones guardadas».`,
-    lost && `Piezas no reconocidas y descartadas: ${lost}.`, bad && `Archivos que no son de este planificador: ${bad}.`].filter(Boolean).join(' ') || 'El archivo está vacío.');
+    lost && `Piezas no reconocidas y descartadas: ${lost}.`, loose && looseText(loose), bad && `Archivos que no son de este planificador: ${bad}.`].filter(Boolean).join(' ') || 'El archivo está vacío.');
 }
 
 /* ---------- Vistas ---------- */
@@ -244,18 +321,18 @@ function target(v, mx, my, shift) {
   const edge = e[0] < .24, high = (depth[v.id] === 'high') !== !!shift;
   const axis = edge ? e[1] : a.W, hi = edge ? e[2] : high; // high: cara elegida para el centro
   const at = {[a.U]: U * 4, [a.V]: N * 4}, m = PIECES[piece].dim ? dimOf(made()) : {x: 1, y: 1, z: 1};
-  const deep = !carry?.off || !!shift ? high ? 4 - m[a.W] : 0 : carry.off[a.W]; // al mover, conserva su sitio en el eje que no se ve
-  const dev = smallKey({[a.U]: Math.round(at[a.U] - m[a.U] / 2), [a.V]: Math.round(at[a.V] - m[a.V] / 2), [a.W]: a.w * 4 + deep});
+  const deep = !carry?.off || !!shift ? high ? Math.max(1, 4 - m[a.W]) : 1 : carry.off[a.W]; // al mover, conserva su sitio en el eje que no se ve
+  const dev = smallKey(settle({[a.U]: Math.round(at[a.U] - (m[a.U] - 1) / 2), [a.V]: Math.round(at[a.V] - (m[a.V] - 1) / 2), [a.W]: a.w * 4 + deep}, m, p));
   return {v, a, u, n, p, edge, axis, hi, high, cell: key(p), face: faceKey(p, axis, hi), dev, at, mx, my};
 }
 /* Máquina bajo el cursor; si hay varias, la más pequeña. */
-const devAt = t => Object.keys(doc.data.devs).map(k => [k, devBox(k, doc.data.devs[k])])
+const devAt = t => Object.keys(doc.data.devs).map(k => [k, body(k, doc.data.devs[k])])
   .filter(([, b]) => inSlice(b, t.a) && [t.a.U, t.a.V].every(x => t.at[x] >= b[x][0] && t.at[x] < b[x][1]))
   .sort((p, q) => AX.reduce((n, x) => n * (p[1][x][1] - p[1][x][0]), 1) - AX.reduce((n, x) => n * (q[1][x][1] - q[1][x][0]), 1))[0]?.[0];
 /* Separación entre cables, gas y líquido para que no se tapen si comparten casilla. */
 const LANE = {e: -.24, g: 0, l: .24};
-/* Posición en pantalla del centro de una casilla de 0,5 m. */
-const lineXY = (v, a, q, kind) => { const o = LANE[kind] * v.s / 4; return [px(v, (q[a.U] + .5) / 4) + o, py(v, a, (q[a.V] + .5) / 4) + o]; };
+/* Posición en pantalla de un punto de la rejilla pequeña. */
+const lineXY = (v, a, q, kind) => { const o = LANE[kind] * v.s / 4; return [px(v, q[a.U] / 4) + o, py(v, a, q[a.V] / 4) + o]; };
 const lineSeen = (k, a) => lineEnds(k).some(q => Math.floor(q[a.W] / 4) === a.w) && (parse(k).rest[3] === a.W || Math.floor(lineEnds(k)[0][a.W] / 4) === a.w);
 const lineShown = k => $(k.endsWith('e') ? 'seeE' : 'seeP').checked;
 function lineAt(t) {
@@ -270,24 +347,24 @@ function lineAt(t) {
 }
 /* Punto del borde de la máquina donde está la conexión, en pantalla. */
 function portXY(v, a, q) {
-  const at = x => (q.in[x] + .5 + (x === q.axis ? q.dir * .5 : 0)) / 4;
+  const at = x => (q.in[x] + (x === q.axis ? q.dir * .5 : 0)) / 4;
   return [px(v, at(a.U)), py(v, a, at(a.V))];
 }
 function portAt(t, kind, R = Math.max(9, t.v.s * .13)) {
   let best = null;
-  for (const k in doc.data.devs) if (inSlice(devBox(k, doc.data.devs[k]), t.a)) for (const q of portsOf(k, doc.data.devs[k])) {
+  for (const k in doc.data.devs) if (inSlice(body(k, doc.data.devs[k]), t.a)) for (const q of portsOf(k, doc.data.devs[k])) {
     if (q.axis === t.a.W || kind && q.kind !== kind) continue;
     const [x, y] = portXY(t.v, t.a, q), d = Math.hypot(x - t.mx, y - t.my); if (d < R) { R = d; best = q; }
   }
   return best;
 }
-/* Casilla de 0,5 m bajo el cursor. Cerca de una conexión del mismo tipo, se engancha a ella. Si ya pasa por ahí una línea del mismo tipo, se engancha a su altura. */
+/* Punto de la rejilla pequeña bajo el cursor. Cerca de una conexión del mismo tipo, se engancha a ella. Si ya pasa por ahí una línea del mismo tipo, se engancha a su altura. */
 function lineNode(t) {
   const port = portAt(t, PIECES[piece].k); if (port) return {...port.out, hit: true, port};
-  const kind = PIECES[piece].k, u = Math.floor(t.at[t.a.U]), n = Math.floor(t.at[t.a.V]), lo = t.a.w * 4;
+  const kind = PIECES[piece].k, u = Math.round(t.at[t.a.U]), n = Math.round(t.at[t.a.V]), lo = t.a.w * 4;
   const used = new Set(); for (const k in doc.data.lines) if (k.endsWith(kind)) for (const q of lineEnds(k)) used.add(nodeId(q, ''));
-  const base = pos(t.a, u, n, lo + (t.high ? 3 : 0));
-  for (const w of t.high ? [3, 2, 1, 0] : [0, 1, 2, 3]) { const q = mod(base, t.a.W, lo + w); if (used.has(nodeId(q, ''))) return {...q, hit: true}; }
+  const base = pos(t.a, u, n, lo + (t.high ? 3 : 1));
+  for (const w of t.high ? [3, 2, 1, 0] : [1, 2, 3, 0]) { const q = mod(base, t.a.W, lo + w); if (used.has(nodeId(q, ''))) return {...q, hit: true}; }
   return base;
 }
 /* Recorrido en L entre dos casillas; si la última es de otra línea a otra altura, sube o baja hasta ella. */
@@ -430,7 +507,7 @@ function pickUp() {
   begin();
   if (s.one && s.one.L !== 'lines') {
     const {L, ks: [k]} = s.one, it = doc.data[L][k], p = parse(k); let high = L !== 'devs' && p.z === level + 1 && (L === 'cells' || p.rest[0] === 'z'), off = null;
-    if (L === 'devs') { const b = devBox(k, it); off = {x: +p.rest[0], y: +p.rest[1], z: +p.rest[2]}; high = off.z > 0 && b.z[1] % 4 === 0; }
+    if (L === 'devs') { const b = devBox(k, it); off = {x: +p.rest[0], y: +p.rest[1], z: +p.rest[2]}; high = off.z > 1 && b.z[1] % 4 === 0; }
     carry = {L, k, it, off, saved, sel: s, dx: 0, dy: 0}; delete doc.data[L][k];
     piece = it.t; rot = it.r ?? 0; stage = it.s; depth.plan = high ? 'high' : 'low'; tool = 'paint';
   } else {
@@ -499,7 +576,7 @@ function paintLine(k) { edit(() => { for (const q of network(k)) color === null 
 /* Lo que se mueve no salta al cogerlo: se apunta con su centro, no con el punto por donde se cogió. */
 const aimed = (v, x, y, shift) => target(v, x + (carry?.dx ?? 0), y + (carry?.dy ?? 0), shift);
 function middle(v, {L, k, it}) {
-  const a = axes(v), p = parse(k), b = L === 'devs' ? devBox(k, it) : null, at = x => b ? (b[x][0] + b[x][1]) / 8 : p[x] + (L === 'faces' && p.rest[0] === x ? 0 : .5);
+  const a = axes(v), p = parse(k), b = L === 'devs' ? devBox(k, it) : null, at = x => b ? (b[x][0] + b[x][1] - 1) / 8 : p[x] + (L === 'faces' && p.rest[0] === x ? 0 : .5);
   return [px(v, at(a.U)), py(v, a, at(a.V))];
 }
 for (const v of Object.values(views)) {
@@ -740,7 +817,7 @@ function render(v) {
     else { g.globalAlpha = complete(nb) ? 1 : .45; g.fillStyle = P.c; g.fillRect(x, y, z, z); g.globalAlpha = 1; }
   };
   const device = (k, it, alpha = 1) => {
-    const P = PIECES[it.t], b = devBox(k, it);
+    const P = PIECES[it.t], b = body(k, it);
     // Junto al borde de una casilla se deja sitio para el grosor de la pared.
     const inset = n => n % 4 ? 1.5 : thick / 2 + 2, [uA, uB] = b[a.U], [nA, nB] = a.flip ? [b[a.V][1], b[a.V][0]] : b[a.V];
     const x = X(uA / 4) + inset(uA), y = Y(nA / 4) + inset(nA), w = X(uB / 4) - inset(uB) - x, h = Y(nB / 4) - inset(nB) - y, img = icons.get(P.ico ?? ITEMS[P.it].ico);
@@ -813,8 +890,8 @@ function render(v) {
   for (const door of [false, true]) for (const [p, f, it] of faces) if ((PIECES[it.t].k === 'door') === door) edgeFace(p, f, it);
   const pointed = tool === 'color' && !stamp && hover ? lineAt(hover) : null;
   drawLines(Object.entries(d.lines).filter(([k]) => lineShown(k) && lineSeen(k, a) && lineEnds(k).some(q => q[a.U] >= u0 * 4 && q[a.U] <= u1 * 4 && q[a.V] >= n0 * 4 && q[a.V] <= n1 * 4)), pointed && network(pointed));
-  for (const k in d.devs) if (inSlice(devBox(k, d.devs[k]), a)) device(k, d.devs[k]);
-  if ($('seeC').checked && s >= 34) for (const k in d.devs) if (inSlice(devBox(k, d.devs[k]), a)) ports(k, d.devs[k]);
+  for (const k in d.devs) if (inSlice(body(k, d.devs[k]), a)) device(k, d.devs[k]);
+  if ($('seeC').checked && s >= 34) for (const k in d.devs) if (inSlice(body(k, d.devs[k]), a)) ports(k, d.devs[k]);
   if (v.id === 'cut' || $('ceil').checked) for (const [u, n] of open) front(u, n);
 
   /* Zonas con título, por encima de todo lo construido */
@@ -850,7 +927,7 @@ function render(v) {
   const ghost = (L, k, it) => {
     const p = parse(k), f = p.rest[0];
     if (L === 'devs') {
-      const b = devBox(k, it); if (!inSlice(b, a)) return; device(k, it, .75); if ($('seeC').checked) ports(k, it, .85);
+      const b = body(k, it); if (!inSlice(b, a)) return; device(k, it, .75); if ($('seeC').checked) ports(k, it, .85);
       if (clashes(k, it).length) red([X(b[a.U][0] / 4), Math.min(Y(b[a.V][0] / 4), Y(b[a.V][1] / 4)), (b[a.U][1] - b[a.U][0]) * s / 4, (b[a.V][1] - b[a.V][0]) * s / 4]); return;
     }
     if (L === 'lines') { if (lineSeen(k, a)) { g.globalAlpha = .7; drawLines([[k, it]]); g.globalAlpha = 1; } return; }
@@ -878,7 +955,7 @@ function render(v) {
 
   const pointed3 = v.id === 'plan' && V3.hot; // lo señalado en la vista 3D
   if (pointed3 && d[pointed3.L][pointed3.k]) {
-    const p = parse(pointed3.k), q = pointed3.L === 'devs' ? devBox(pointed3.k, d.devs[pointed3.k]) : null;
+    const p = parse(pointed3.k), q = pointed3.L === 'devs' ? body(pointed3.k, d.devs[pointed3.k]) : null;
     if (q ? inSlice(q, a) : p.z === level || p.z === level - 1) {
       const [x0, y0, w, h] = q ? [q.x[0] / 4, q.y[0] / 4, (q.x[1] - q.x[0]) / 4, (q.y[1] - q.y[0]) / 4] : p.rest[0] === 'x' ? [p.x, p.y, 0, 1] : p.rest[0] === 'y' ? [p.x, p.y, 1, 0] : [p.x, p.y, 1, 1];
       g.strokeStyle = C.hot; g.lineWidth = 2.5; g.strokeRect(X(x0) - 3, Y(y0) - 3, w * s + 6, h * s + 6);
@@ -887,7 +964,7 @@ function render(v) {
   if (sel?.one?.L === 'lines') {
     g.strokeStyle = C.hot; g.lineWidth = 3; for (const k of sel.one.ks) if (d.lines[k] && lineSeen(k, a)) { const [p, q] = lineEnds(k).map(q => lineXY(v, a, q, k.slice(-1))); g.globalAlpha = .5; g.lineWidth = 12; line(...p, ...q); g.globalAlpha = 1; }
   } else if (sel?.one) {
-    const {L, ks: [k]} = sel.one, it = d[L][k], p = parse(k), b = it && (L === 'devs' ? devBox(k, it) : Object.fromEntries(AX.map(x => [x, [p[x] * 4, p[x] * 4 + (L === 'faces' && p.rest[0] === x ? 0 : 4)]])));
+    const {L, ks: [k]} = sel.one, it = d[L][k], p = parse(k), b = it && (L === 'devs' ? body(k, it) : Object.fromEntries(AX.map(x => [x, [p[x] * 4, p[x] * 4 + (L === 'faces' && p.rest[0] === x ? 0 : 4)]])));
     if (b && (L === 'devs' ? inSlice(b, a) : p[a.W] === a.w || L === 'faces' && p.rest[0] === a.W && p[a.W] === a.w + 1)) { const y = Math.min(Y(b[a.V][0] / 4), Y(b[a.V][1] / 4)); g.strokeStyle = C.hot; g.lineWidth = 3; g.strokeRect(X(b[a.U][0] / 4) - 5, y - 5, (b[a.U][1] - b[a.U][0]) * s / 4 + 10, (b[a.V][1] - b[a.V][0]) * s / 4 + 10); }
   } else if (sel) {
     const [p, q] = sel[a.U], [m, n] = sel[a.V], on = a.w >= sel[a.W][0] && a.w <= sel[a.W][1];
@@ -1189,11 +1266,15 @@ $('split').onpointerup = () => $('split').onpointermove = null;
 new ResizeObserver(draw).observe($('cPlan')); new ResizeObserver(draw).observe($('cCut')); new ResizeObserver(draw).observe($('c3d'));
 
 /* ---------- Arranque ---------- */
-lib = (Array.isArray(store.get('sbp.lib')) ? store.get('sbp.lib') : []).filter(d => d?.id && d.data).map(d => ({...d, data: clean(d.data).data}));
+let undone = 0, old = false;
+lib = (Array.isArray(store.get('sbp.lib')) ? store.get('sbp.lib') : []).filter(d => d?.id && d.data).map(d => { const c = clean(d.data, !(d.grid >= 2)); undone += c.loose; old ||= !(d.grid >= 2); return {...d, grid: 2, data: c.data}; });
 if (!lib.length) { addDoc(makeDoc('base', 'Mi base')); addDoc(makeDoc('seccion', 'Airlock (ejemplo)', clone(AIRLOCK))); }
 if (!V3.init()) ui.mode = 'cut'; else if (ui.mode !== 'cut') ui.mode = 'iso';
 applyUi(); renderPalette();
 open(lib.find(d => d.id === store.get('sbp.active')) ?? lib.find(d => d.kind === 'base') ?? addDoc(makeDoc('base', 'Mi base')));
+if (old) { // copia de los planos tal como estaban, por si hiciera falta volver
+  store.set('sbp.lib.rejilla1', store.get('sbp.lib')); flush(); toast(`Tus planos se han pasado a la rejilla de tres equipos por lado. ${undone ? looseText(undone) : ''}`);
+}
 navigator.storage?.persist?.();
 (async () => {
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) try {

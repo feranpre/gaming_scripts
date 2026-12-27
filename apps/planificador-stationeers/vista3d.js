@@ -156,7 +156,7 @@ const V3 = (() => {
     if (f === 'z') part(.1, .9, 0, .1, T + .02, post);
     const from = f === 'z' ? .1 : 0; part(.1, .495, from, low ? h : .9, .022, col); part(.505, .9, from, low ? h : .9, .022, col);
   }
-  function devSolid(k, it) { const b = devBox(k, it), i = .012; return [b.x[0] / 4 + i, b.y[0] / 4 + i, b.z[0] / 4, b.x[1] / 4 - i, b.y[1] / 4 - i, b.z[1] / 4 - i]; }
+  function devSolid(k, it) { const b = body(k, it), i = .012; return [b.x[0] / 4 + i, b.y[0] / 4 + i, b.z[0] / 4, b.x[1] / 4 - i, b.y[1] / 4 - i, b.z[1] / 4 - i]; }
   function device(k, it) {
     const P = PIECES[it.t], b = devSolid(k, it), small = Math.max(...P.dim) === 1, col = rgb(P.c), F = corners(b), front = 'SWNE'[it.r ?? 0];
     box(b, mix(col, WHITE, small ? .45 : .62), {edge: mix(col, INK, .5)});
@@ -173,7 +173,7 @@ const V3 = (() => {
     if ($('seeC').checked) for (const q of portsOf(k, it)) port(q);
   }
   function port(q) {
-    const c = AX.map(a => (q.in[a] + .5 + (a === q.axis ? q.dir * .5 : 0)) / 4), i = q.axis === 'x' ? 0 : 1, j = 1 - i, w = .042, col = rgb(PORT[q.type][1]);
+    const c = AX.map(a => (q.in[a] + (a === q.axis ? q.dir * .5 : 0)) / 4), i = q.axis === 'x' ? 0 : 1, j = 1 - i, w = .042, col = rgb(PORT[q.type][1]);
     const cube = (p, r, color) => box([p[0] - r, p[1] - r, p[2] - r, p[0] + r, p[1] + r, p[2] + r], color, {edge: INK});
     if (q.io === '.') cube(c, .034, col);
     else {
@@ -185,7 +185,7 @@ const V3 = (() => {
   }
   function lineBox(k, it, grow = 0) {
     const P = PIECES[it.t], kind = k.slice(-1), r = (kind === 'e' ? .006 + P.w * .004 : P.ins ? .044 : .032) + grow, o = LANE[kind] / 4;
-    const [p, q] = lineEnds(k).map(e => [(e.x + .5) / 4 + o, (e.y + .5) / 4 + o, (e.z + .5) / 4]); return [...p.map(n => n - r), ...q.map(n => n + r)];
+    const [p, q] = lineEnds(k).map(e => [e.x / 4 + o, e.y / 4 + o, e.z / 4]); return [...p.map(n => n - r), ...q.map(n => n + r)];
   }
 
   /* ---------- Escena ---------- */
@@ -234,7 +234,7 @@ const V3 = (() => {
       const bad = L === 'devs' && !stamp && blocked(k, it); box(b, bad ? RED : rgb(PIECES[it.t].c), {a: .55, edge: null, list: out.ghost}); if (ghost.length < 60 || L === 'devs') mark(b, .014, bad ? RED : HOT);
       if (L === 'devs' && b[2] - p.z > .01) { const x = (b[0] + b[3]) / 2, y = (b[1] + b[4]) / 2; box([x - .008, y - .008, p.z, x + .008, y + .008, b[2]], HOT, {edge: null, list: out.top}); mark([b[0], b[1], p.z, b[3], b[4], p.z + .01], .01); }
     }
-    if (hover?.node && !ghost.length && building) { const c = AX.map(a => (hover.node[a] + .5) / 4), n = hover.node.hit ? .07 : .045; box([...c.map(m => m - n), ...c.map(m => m + n)], HOT, {edge: null, list: out.top}); }
+    if (hover?.node && !ghost.length && building) { const c = AX.map(a => hover.node[a] / 4), n = hover.node.hit ? .07 : .045; box([...c.map(m => m - n), ...c.map(m => m + n)], HOT, {edge: null, list: out.top}); }
     else if (hover && !ghost.length && !hover.solid) { const p = hover.p; mark([p.x, p.y, p.z, p.x + 1, p.y + 1, p.z + .03]); }
     if (hot && tool === 'erase' && !stamp) { const q = picks.find(q => q.L === hot.L && q.k === hot.k); if (q) mark(q.b, .02, RED); }
     if (sel?.one) for (const k of sel.one.ks) { const it = d[sel.one.L][k], q = it && picks.find(q => q.L === sel.one.L && q.k === k); if (q) mark(q.b, .025); }
@@ -350,21 +350,21 @@ const V3 = (() => {
       if (e[0] < .3) { edge = true; side = e[1]; hi = e[2]; }
     }
     const m = P.dim ? dimOf(made()) : {x: 1, y: 1, z: 1}, c = {};
-    for (const a of AX) c[a] = a === axis ? sign > 0 ? h * 4 : h * 4 - m[a] : Math.round(hit[a] * 4 - m[a] / 2);
-    if (axis !== 'z') c.z = Math.max(room * 4, Math.min(room * 4 + 4 - m.z, c.z));
+    for (const a of AX) c[a] = a === axis ? sign > 0 ? h * 4 + 1 : h * 4 - m[a] : Math.round(hit[a] * 4 - (m[a] - 1) / 2);
+    if (axis !== 'z') c.z = Math.max(room * 4 + 1, Math.min(room * 4 + 4 - m.z, c.z));
     const v = views.plan;
-    return {v, a: {...axes(v), w: p.z}, u: p.x, n: p.y, p, edge, axis: side, hi, high: up, cell: key(p), face: faceKey(p, side, hi), dev: smallKey(c), at: {x: hit.x * 4, y: hit.y * 4, z: hit.z * 4},
+    return {v, a: {...axes(v), w: p.z}, u: p.x, n: p.y, p, edge, axis: side, hi, high: up, cell: key(p), face: faceKey(p, side, hi), dev: P.dim ? smallKey(settle(c, m, {...p, z: room})) : '', at: {x: hit.x * 4, y: hit.y * 4, z: hit.z * 4},
       mx: px(v, hit.x), my: v.oy + hit.y * v.s, solid: true, lock: up ? {h, sign} : {h: p.z, sign: 1}, node: P.layer === 'line' ? node(mx, my, c) : null};
   }
   /* Casilla para cables y tuberías: se engancha a una conexión o a una línea del mismo tipo. */
   function node(mx, my, c) {
     const kind = PIECES[piece].k, B = basis(); let best = null, near = 13;
     for (const k in doc.data.devs) if (shown(parse(k).z)) for (const q of portsOf(k, doc.data.devs[k])) {
-      if (q.kind !== kind) continue; const [x, y] = project(AX.map(a => (q.in[a] + .5 + (a === q.axis ? q.dir * .5 : 0)) / 4), B), d = Math.hypot(x - mx, y - my); if (d < near) { near = d; best = q; }
+      if (q.kind !== kind) continue; const [x, y] = project(AX.map(a => (q.in[a] + (a === q.axis ? q.dir * .5 : 0)) / 4), B), d = Math.hypot(x - mx, y - my); if (d < near) { near = d; best = q; }
     }
     if (best) return {...best.out, hit: true, port: best};
     const l = cast(ray(mx, my)); if (l?.q.L === 'lines' && l.q.k.endsWith(kind)) {
-      const far = q => { const [x, y] = project(AX.map(a => (q[a] + .5) / 4), B); return Math.hypot(x - mx, y - my); }; return {...lineEnds(l.q.k).sort((a, b) => far(a) - far(b))[0], hit: true};
+      const far = q => { const [x, y] = project(AX.map(a => q[a] / 4), B); return Math.hypot(x - mx, y - my); }; return {...lineEnds(l.q.k).sort((a, b) => far(a) - far(b))[0], hit: true};
     }
     return c;
   }
@@ -404,8 +404,8 @@ const V3 = (() => {
       if (f === 'z') return [p.x + .5, p.y + .5, p.z];
       const on = doc.data.cells[key(mod(p, 'z', p.z - 1))] || doc.data.faces[key(p, 'z')], n = on ? .05 : -.05; return f === 'x' ? [p.x + n, p.y + .5, p.z] : [p.x + .5, p.y + n, p.z];
     }
-    const b = devBox(k, it), c = AX.map(a => (b[a][0] + b[a][1]) / 8); if (b.z[0] % 4 === 0) c[2] = b.z[0] / 4; else if (depth.plan === 'high') c[2] = b.z[1] / 4;
-    else { const d = basis().d, w = walls(k, it).find(([a, hi]) => d[AX.indexOf(a)] * (hi ? -1 : 1) > 0); if (w) c[AX.indexOf(w[0])] = b[w[0]][w[1]] / 4; }
+    const b = devBox(k, it), c = AX.map(a => (b[a][0] + b[a][1] - 1) / 8); if (p.rest[2] === '1') c[2] = p.z; else if (depth.plan === 'high') c[2] = b.z[1] / 4;
+    else { const d = basis().d, w = walls(k, it).find(([a, hi]) => d[AX.indexOf(a)] * (hi ? -1 : 1) > 0); if (w) c[AX.indexOf(w[0])] = (b[w[0]][w[1]] - (w[1] ? 0 : 1)) / 4; }
     return c;
   }
   /* Actualiza lo señalado y la vista previa con la última posición del ratón. */
@@ -415,13 +415,8 @@ const V3 = (() => {
     else if (builds()) { hover = aim(x, y); hot = null; }
     cv.style.cursor = hover ? 'crosshair' : hot && tool !== 'zone' ? movable(hot) && tool === 'select' ? 'move' : 'pointer' : ''; say(); draw();
   }
-  /* Lados en los que una máquina toca una pared o un frame. */
-  function walls(k, it) {
-    const p = parse(k), b = devBox(k, it), cells = AX.map(a => [Math.floor(b[a][0] / 4), Math.floor((b[a][1] - 1) / 4)]);
-    return [['x', 0, 'oeste'], ['x', 1, 'este'], ['y', 0, 'norte'], ['y', 1, 'sur']].filter(([a, hi]) => { if (b[a][hi] % 4) return false; const n = {x: cells[0][hi], y: cells[1][hi], z: p.z}, o = mod(n, a, n[a] + (hi ? 1 : -1)); return doc.data.cells[key(o)] || doc.data.faces[key(hi ? o : n, a)]; });
-  }
   function where(k, it) {
-    const p = parse(k), b = devBox(k, it), low = b.z[0] - p.z * 4, r = [!low ? 'en el suelo' : b.z[1] % 4 === 0 ? 'junto al techo' : `a ${fmt(low / 2)} m del suelo`];
+    const p = parse(k), b = devBox(k, it), low = b.z[0] - p.z * 4, r = [low <= 1 ? 'en el suelo' : b.z[1] % 4 === 0 ? 'junto al techo' : `a ${fmt(low / 2)} m del suelo`];
     const at = walls(k, it).map(s => s[2]);
     if (at.length) r.push('contra la pared ' + at.join(' y ')); r.push(`x ${p.x}, y ${p.y}, planta ${p.z}`); return r.join(' · ');
   }
@@ -516,7 +511,7 @@ const V3 = (() => {
   }
   /* Si la máquina elegida queda fuera de la planta, la planta va hasta ella. */
   function showInPlan(k) {
-    const v = views.plan, b = devBox(k, doc.data.devs[k]), x = v.ox + (b.x[0] + b.x[1]) / 8 * v.s, y = v.oy + (b.y[0] + b.y[1]) / 8 * v.s;
+    const v = views.plan, b = body(k, doc.data.devs[k]), x = v.ox + (b.x[0] + b.x[1]) / 8 * v.s, y = v.oy + (b.y[0] + b.y[1]) / 8 * v.s;
     if (x > 30 && y > 24 && x < v.cv.clientWidth && y < v.cv.clientHeight) return; v.ox += v.cv.clientWidth / 2 - x; v.oy += v.cv.clientHeight / 2 - y; sync(v);
   }
   return {

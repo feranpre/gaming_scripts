@@ -53,6 +53,7 @@ const ITEMS = {
   kit_digvalve: {n:'Kit (Digital Valve)', ico:'ItemPipeDigitalValve.png', ing:{copper:2,invar:3,steel:5}},
   kit_analyzer: {n:'Kit (Pipe Analyzer)', ico:'ItemPipeAnalyizer.png', ing:{electrum:2,gold:2,iron:2}},
   kit_sensor: {n:'Kit (Sensor)', ico:'ItemKitSensor.png', ing:{copper:1,gold:1,iron:3}},
+  kit_console: {n:'Kit (Consoles)', ico:'ItemKitConsole.png', ing:{copper:5,gold:3,iron:2}},
   kit_wallcooler: {n:'Kit (Wall Cooler)', ico:'ItemWallCooler.png', ing:{copper:3,gold:1,iron:3}},
   kit_wallheater: {n:'Kit (Wall Heater)', ico:'ItemWallHeater.png', ing:{copper:3,gold:1,iron:3}},
   kit_battery: {n:'Kit (Battery)', ico:'ItemKitBattery.png', ing:{copper:20,gold:20,steel:20}},
@@ -78,8 +79,8 @@ const ORES = {
   gold:{n:'Mena de oro',ico:'ItemGoldOre.png'}, silicon:{n:'Mena de silicio',ico:'ItemSiliconOre.png'},
   coal:{n:'Carbón',ico:'ItemCoalOre.png'},
 };
-const COLOR = {'Producción':'#b9622a','Atmosféricos':'#24828f','Energía':'#a07a12'};
-/* dim: ancho, fondo y alto en casillas de 0,5 m (medidas de stationeers.de).
+const COLOR = {'Producción':'#b9622a','Atmosféricos':'#24828f','Energía':'#a07a12','Consolas y sensores':'#5b6abf'};
+/* dim: ancho, fondo y alto en puntos de la rejilla de 0,5 m (medidas de stationeers.de).
    aprox:true señala una medida estimada; ahora no hay ninguna.
    ports: conexiones con la máquina mirando al sur. Tipo (o objetos, g gas, l líquido, p corriente, d datos,
    x corriente y datos), sentido (> entra, < sale, . sin sentido), lado y casilla desde el norte o el oeste.
@@ -142,9 +143,16 @@ const PIECES = {
   regulator: {layer:'dev',g:'Atmosféricos',n:'Pressure Regulator',a:'REG',c:COLOR['Atmosféricos'],it:'kit_regulator',dim:[1,1,1],ports:'g>W0 g<E0 x.S0',st:[{kit_regulator:1}]},
   digvalve: {layer:'dev',g:'Atmosféricos',n:'Digital Valve',a:'VAL',c:COLOR['Atmosféricos'],it:'kit_digvalve',dim:[1,1,1],ports:'g.W0 g.E0 x.S0',st:[{kit_digvalve:1}]},
   analyzer: {layer:'dev',clamp:true,g:'Atmosféricos',n:'Pipe Analyzer',a:'ANA',c:COLOR['Atmosféricos'],it:'kit_analyzer',dim:[1,1,1],ports:'x.S0',st:[{kit_analyzer:1}]},
-  sensor: {layer:'dev',g:'Atmosféricos',n:'Gas Sensor',a:'SEN',c:COLOR['Atmosféricos'],it:'kit_sensor',dim:[1,1,1],ports:'d.S0',st:[{kit_sensor:1}]},
   wallcooler: {layer:'dev',g:'Atmosféricos',n:'Wall Cooler',a:'FRÍ',c:COLOR['Atmosféricos'],it:'kit_wallcooler',dim:[1,1,1],ports:'g.W0 x.S0',st:[{kit_wallcooler:1}]},
   wallheater: {layer:'dev',g:'Atmosféricos',n:'Wall Heater',a:'CAL',c:COLOR['Atmosféricos'],it:'kit_wallheater',dim:[1,1,1],ports:'x.S0',st:[{kit_wallheater:1}]},
+  console: {layer:'dev',g:'Consolas y sensores',n:'Consola',a:'CON',c:COLOR['Consolas y sensores'],it:'kit_console',dim:[1,1,1],ports:'x.S0',st:[{kit_console:1},{glass:1}]},
+  console_dual: {layer:'dev',g:'Consolas y sensores',n:'Consola doble (Dual)',a:'CO2',c:COLOR['Consolas y sensores'],it:'kit_console',dim:[1,1,1],ports:'p.S0 d.E0',st:[{kit_console:1},{glass:1}]},
+  console_monitor: {layer:'dev',g:'Consolas y sensores',n:'Consola monitor',a:'MON',c:COLOR['Consolas y sensores'],it:'kit_console',dim:[1,1,1],ports:'x.S0',st:[{kit_console:1},{glass:1}]},
+  sensor: {layer:'dev',g:'Consolas y sensores',n:'Gas Sensor',a:'SEN',c:COLOR['Consolas y sensores'],it:'kit_sensor',dim:[1,1,1],ports:'d.S0',st:[{kit_sensor:1}]},
+  sensor_day: {layer:'dev',g:'Consolas y sensores',n:'Daylight Sensor',a:'DÍA',c:COLOR['Consolas y sensores'],it:'kit_sensor',dim:[1,1,1],ports:'x.S0',st:[{kit_sensor:1}]},
+  sensor_motion: {layer:'dev',g:'Consolas y sensores',n:'Motion Sensor',a:'MOV',c:COLOR['Consolas y sensores'],it:'kit_sensor',dim:[1,1,1],ports:'x.S0',st:[{kit_sensor:1}]},
+  sensor_occ: {layer:'dev',g:'Consolas y sensores',n:'Occupancy Sensor',a:'OCU',c:COLOR['Consolas y sensores'],it:'kit_sensor',dim:[1,1,1],ports:'x.S0',st:[{kit_sensor:1}]},
+  sensor_prox: {layer:'dev',g:'Consolas y sensores',n:'Proximity Sensor',a:'PRX',c:COLOR['Consolas y sensores'],it:'kit_sensor',dim:[1,1,1],ports:'x.S0',st:[{kit_sensor:1}]},
   apc:         {layer:'dev',g:'Energía',n:'Area Power Control',a:'APC',c:COLOR['Energía'],dim:[1,1,1],ports:'x>W0 p<E0',it:'apc',st:[{apc:1}]},
   battery: {layer:'dev',g:'Energía',n:'Station Battery',a:'BAT',c:COLOR['Energía'],it:'kit_battery',dim:[2,2,2],ports:'p>W0 p<E0 d.S0',st:[{kit_battery:1}]},
   batlarge: {layer:'dev',g:'Energía',n:'Station Battery (Large)',a:'BAT+',c:COLOR['Energía'],it:'kit_batlarge',dim:[2,2,4],ports:'p>W0 p<E0 d.S0',st:[{kit_batlarge:1}]},
@@ -160,8 +168,8 @@ const PIECES = {
 const AIRLOCK = {zones: [],
   cells:{'1,0,0':{t:'frame_steel',s:3},'1,0,2':{t:'frame_steel',s:3},'0,0,1':{t:'frame_steel',s:3},'2,0,1':{t:'frame_steel',s:3}},
   faces:{'1,0,1,y':{t:'door_comp',s:3},'1,1,1,y':{t:'door_comp',s:3}},
-  devs:{'1,0,1,0,1,3':{t:'vent_active',s:1},'1,0,1,3,1,3':{t:'vent_active',s:1},
-        '1,0,1,0,2,0':{t:'vent_passive',s:1},'1,0,1,3,2,0':{t:'vent_passive',s:1},'1,0,1,0,0,2':{t:'apc',s:1}},
+  devs:{'1,0,1,1,1,3':{t:'vent_active',s:1},'1,0,1,3,1,3':{t:'vent_active',s:1},
+        '1,0,1,1,3,1':{t:'vent_passive',s:1},'1,0,1,3,3,1':{t:'vent_passive',s:1},'1,0,1,1,2,2':{t:'apc',s:1}},
 };
 /* Ruta de cada icono dentro de images/ (MediaWiki la deriva del nombre). */
 const ICON_DIR = {
@@ -195,6 +203,7 @@ const ICON_DIR = {
   'ItemKitBatteryLarge.png':'4/42/',
   'ItemKitBlastDoor.png':'f/f8/',
   'ItemKitCentrifuge.png':'f/f6/',
+  'ItemKitConsole.png':'6/6d/',
   'ItemKitDoor.png':'b/b7/',
   'ItemKitElectronicsPrinter.png':'6/6c/',
   'ItemKitFurnace.png':'b/b1/',

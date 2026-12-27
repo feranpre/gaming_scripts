@@ -16,6 +16,8 @@ Los planos se guardan solos en el navegador. El menú «Plano» crea uno nuevo, 
 - En planta, el suelo se ve como fondo (liso si es frame, rayado si es pared) y el techo como marca en la esquina (rellena o hueca). Una puerta es un hueco con dos hojas.
 - Las vistas están enlazadas: al editar en una, la otra pasa por ese punto, con el mismo zoom.
 - Las máquinas ocupan su medida real en la rejilla de 0,5 m.
+- En cada casilla de 2 m hay tres posiciones por lado y una más en el límite, compartida con la casilla vecina. Ventilaciones, consolas, sensores y demás equipos pequeños usan solo las tres de dentro. Cables y tuberías también pueden ir por el límite, dentro de la pared.
+- Los planos y archivos de la versión anterior, con cuatro posiciones, se convierten solos. Si alguna conexión no se puede mantener, se avisa.
 
 ## Colocar, seleccionar y mover
 
