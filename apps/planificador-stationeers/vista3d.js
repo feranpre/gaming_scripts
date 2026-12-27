@@ -237,7 +237,7 @@ const V3 = (() => {
     if (hover?.node && !ghost.length && building) { const c = AX.map(a => (hover.node[a] + .5) / 4), n = hover.node.hit ? .07 : .045; box([...c.map(m => m - n), ...c.map(m => m + n)], HOT, {edge: null, list: out.top}); }
     else if (hover && !ghost.length && !hover.solid) { const p = hover.p; mark([p.x, p.y, p.z, p.x + 1, p.y + 1, p.z + .03]); }
     if (hot && tool === 'erase' && !stamp) { const q = picks.find(q => q.L === hot.L && q.k === hot.k); if (q) mark(q.b, .02, RED); }
-    if (sel?.dev) { if (d.devs[sel.dev]) mark(devSolid(sel.dev, d.devs[sel.dev]), .025); }
+    if (sel?.one) for (const k of sel.one.ks) { const it = d[sel.one.L][k], q = it && picks.find(q => q.L === sel.one.L && q.k === k); if (q) mark(q.b, .025); }
     else if (sel) mark([sel.x[0], sel.y[0], sel.z[0], sel.x[1] + 1, sel.y[1] + 1, sel.z[1] + 1], .02);
     upload();
   }
@@ -248,7 +248,7 @@ const V3 = (() => {
   }
 
   /* Lo que obliga a rehacer la base. Toda edición terminada cambia el historial o la hora del plano. */
-  const stateKey = () => [doc.id, doc.updated, undo.length, redo.length, level, ui.walls, ui.all, dark.matches, ...['seeE', 'seeP', 'seeC', 'seeZ'].map(i => $(i).checked)].join();
+  const stateKey = () => [doc.id, doc.updated, undo.length, redo.length, level, ui.walls, ui.all, !!carry, dark.matches, ...['seeE', 'seeP', 'seeC', 'seeZ'].map(i => $(i).checked)].join();
 
   /* ---------- WebGL ---------- */
   function setup() {
@@ -325,6 +325,7 @@ const V3 = (() => {
   const ceiling = () => (depth.plan === 'high') !== shift;
   const blocked = (k, it) => clashes(k, it).some(q => q !== k || doc.data.devs[q].t !== it.t);
   function aim(mx, my, lock = null) {
+    mx += carry?.dx ?? 0; my += carry?.dy ?? 0;
     const R = ray(mx, my), P = PIECES[piece], up = !stamp && ceiling(), at = t => R.o.map((n, i) => n + R.v[i] * t), flat = z => (z - R.o[2]) / R.v[2];
     let axis = 'z', sign = 1, h, t;
     if (lock) { h = lock.h; sign = lock.sign; t = flat(h); }
@@ -372,43 +373,69 @@ const V3 = (() => {
   function place(t) {
     const L = LAYER_OF[PIECES[piece].layer], k = L === 'cells' ? t.cell : L === 'faces' ? t.face : t.dev;
     if (L === 'devs' && blocked(k, made())) return toast('Ahí ya hay una máquina. Bórrala antes o busca otro hueco.');
-    sel = null; edit(() => { put(L, k); raise(t); });
+    edit(() => { put(L, k); raise(t); });
   }
   const isLine = () => PIECES[piece].layer === 'line', builds = () => tool === 'paint' || tool === 'rect';
   function click(x, y) {
     hot = pick(x, y);
+    if (carry) { hover = aim(x, y); dropCarry(hover, true); return over3d(); }
     if (stamp) { hover = aim(x, y); return placeStamp(hover); }
     if (tool === 'erase') { const q = hot; if (q) { hot = null; edit(() => { delete doc.data[q.L][q.k]; }); } }
     else if (tool === 'color') hot?.L === 'lines' ? paintLine(hot.k) : toast('Pulsa sobre un cable o una tubería para pintar toda su línea.');
-    else if (hot?.L === 'devs') { sel = {...devCells(hot.k), by: 'plan', dev: hot.k}; level = Math.max(level, parse(hot.k).z); showInPlan(hot.k); refresh(); }
     else if (builds()) place(aim(x, y));
+    else if (tool === 'select' && hot) { sel = selOf(hot.L, hot.k, 'plan'); if (hot.L === 'devs') showInPlan(hot.k); refresh(); }
     else { sel = null; refresh(); }
     over3d();
+  }
+  /* Sin nada en el ratón: arrastrar una máquina, o lo que ya está seleccionado, lo mueve; en otro sitio, gira la vista. */
+  const movable = q => !!q && (q.L === 'devs' || isSel(q) || !!sel && !sel.one && inBox(q.L, q.k, sel));
+  function lifted(x, y) {
+    const q = grab.item; if (!isSel(q) && !(sel && !sel.one && inBox(q.L, q.k, sel))) sel = selOf(q.L, q.k, 'plan');
+    if (!pickUp()) return false; drag = {v: views.plan, mode: 'carry'}; grab.carry = true;
+    if (carry.L) { const [ax, ay] = project(anchor(carry)); carry.dx = ax - x; carry.dy = ay - y; }
+    else { const t = aim(x, y); stamp.grab = Object.fromEntries(AX.map(a => [a, t.p[a] - stamp.origin.b[a]])); }
+    return true;
+  }
+  /* Punto por el que una pieza toca su superficie: apuntando ahí se queda donde estaba. */
+  function anchor({L, k, it}) {
+    const p = parse(k), f = p.rest[0];
+    if (L === 'cells') return [p.x + .5, p.y + .5, p.z];
+    if (L === 'faces') {
+      if (f === 'z') return [p.x + .5, p.y + .5, p.z];
+      const on = doc.data.cells[key(mod(p, 'z', p.z - 1))] || doc.data.faces[key(p, 'z')], n = on ? .05 : -.05; return f === 'x' ? [p.x + n, p.y + .5, p.z] : [p.x + .5, p.y + n, p.z];
+    }
+    const b = devBox(k, it), c = AX.map(a => (b[a][0] + b[a][1]) / 8); if (b.z[0] % 4 === 0) c[2] = b.z[0] / 4; else if (depth.plan === 'high') c[2] = b.z[1] / 4;
+    else { const d = basis().d, w = walls(k, it).find(([a, hi]) => d[AX.indexOf(a)] * (hi ? -1 : 1) > 0); if (w) c[AX.indexOf(w[0])] = b[w[0]][w[1]] / 4; }
+    return c;
   }
   /* Actualiza lo señalado y la vista previa con la última posición del ratón. */
   function over3d() {
     if (!mouse || !inside) return; const [x, y] = mouse; hot = pick(x, y); hover = null;
     if (stamp) hot = null, hover = aim(x, y);
-    else if (builds() && (isLine() || hot?.L !== 'devs')) { hover = aim(x, y); hot = null; }
-    cv.style.cursor = hover ? 'crosshair' : hot && (tool === 'erase' || hot.L === 'devs') ? 'pointer' : ''; say(); draw();
+    else if (builds()) { hover = aim(x, y); hot = null; }
+    cv.style.cursor = hover ? 'crosshair' : hot && tool !== 'zone' ? movable(hot) && tool === 'select' ? 'move' : 'pointer' : ''; say(); draw();
+  }
+  /* Lados en los que una máquina toca una pared o un frame. */
+  function walls(k, it) {
+    const p = parse(k), b = devBox(k, it), cells = AX.map(a => [Math.floor(b[a][0] / 4), Math.floor((b[a][1] - 1) / 4)]);
+    return [['x', 0, 'oeste'], ['x', 1, 'este'], ['y', 0, 'norte'], ['y', 1, 'sur']].filter(([a, hi]) => { if (b[a][hi] % 4) return false; const n = {x: cells[0][hi], y: cells[1][hi], z: p.z}, o = mod(n, a, n[a] + (hi ? 1 : -1)); return doc.data.cells[key(o)] || doc.data.faces[key(hi ? o : n, a)]; });
   }
   function where(k, it) {
     const p = parse(k), b = devBox(k, it), low = b.z[0] - p.z * 4, r = [!low ? 'en el suelo' : b.z[1] % 4 === 0 ? 'junto al techo' : `a ${fmt(low / 2)} m del suelo`];
-    const cells = AX.map(a => [Math.floor(b[a][0] / 4), Math.floor((b[a][1] - 1) / 4)]), side = [['x', 0, 'oeste'], ['x', 1, 'este'], ['y', 0, 'norte'], ['y', 1, 'sur']];
-    const at = side.filter(([a, hi]) => { if (b[a][hi] % 4) return false; const n = {x: cells[0][hi], y: cells[1][hi], z: p.z}, o = mod(n, a, n[a] + (hi ? 1 : -1)); return doc.data.cells[key(o)] || doc.data.faces[key(hi ? o : n, a)]; }).map(s => s[2]);
+    const at = walls(k, it).map(s => s[2]);
     if (at.length) r.push('contra la pared ' + at.join(' y ')); r.push(`x ${p.x}, y ${p.y}, planta ${p.z}`); return r.join(' · ');
   }
   function say() {
     const w = $('wIso'), P = PIECES[piece], q = hot && doc.data[hot.L][hot.k] ? hot : null;
-    if (stamp && hover) return w.textContent = `Clic para colocar ${stamp.name}`;
+    if (stamp && hover) return w.textContent = `${drag?.mode === 'carry' ? 'Suelta para dejar' : 'Clic para colocar'} ${stamp.name}`;
     if (hover?.solid && builds()) {
       if (isLine()) return w.textContent = drag ? `${fmt(dragRoute().length / 2)} m` : hover.node.port ? portName(hover.node.port) + ' · arrastra para trazar' : `Arrastra para trazar: ${P.n}`;
       if (tool === 'rect' && P.layer !== 'dev') return w.textContent = `Arrastra para colocar varias: ${P.n}`;
-      return w.textContent = `Clic para colocar: ${P.n} · ` + (P.dim ? where(hover.dev, made()) : `x ${hover.p.x}, y ${hover.p.y}, planta ${hover.p.z}`);
+      return w.textContent = `${drag?.mode === 'carry' ? 'Suelta para dejar' : 'Clic para colocar'}: ${P.n} · ` + (P.dim ? where(hover.dev, made()) : `x ${hover.p.x}, y ${hover.p.y}, planta ${hover.p.z}`);
     }
     if (!q) return w.textContent = 'Arrastra para girar · botón derecho para mover';
     const it = doc.data[q.L][q.k], p = parse(q.k);
-    w.textContent = (tool === 'erase' ? 'Clic para borrar: ' : '') + PIECES[it.t].n + ' · ' + (q.L === 'devs' ? where(q.k, it) : `x ${p.x}, y ${p.y}, planta ${p.z}`);
+    w.textContent = (tool === 'erase' ? 'Clic para borrar: ' : '') + PIECES[it.t].n + ' · ' + (q.L === 'devs' ? where(q.k, it) : `x ${p.x}, y ${p.y}, planta ${p.z}`) + (tool === 'select' ? movable(q) ? ' · arrastra para mover' : ' · clic para seleccionar' : '');
   }
   const local = e => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
   function init() {
@@ -430,10 +457,11 @@ const V3 = (() => {
     addEventListener('blur', () => { shift = false; });
     cv.addEventListener('pointerdown', e => {
       const [x, y] = local(e); shift = e.shiftKey; cv.setPointerCapture(e.pointerId); document.activeElement?.blur(); cancelAnimationFrame(anim); goal = null;
-      if (e.pointerType === 'touch') { touches.set(e.pointerId, [x, y]); pinch = null; if (touches.size > 1) { cancelDrag(); grab = null; hover = null; return draw(); } }
+      if (e.pointerType === 'touch') { touches.set(e.pointerId, [x, y]); pinch = null; if (touches.size > 1) { cancelDrag(); if (grab?.carry) cancelCarry(); grab = null; hover = null; return draw(); } }
       if (grab) return; if (e.button) e.preventDefault(); mouse = [x, y]; inside = true;
       grab = {x, y, x0: x, y0: y, moved: false, pan: e.button === 2 || space, button: e.button};
-      if (!e.button && !space && !stamp && builds() && (isLine() || tool === 'rect' && PIECES[piece].layer !== 'dev')) {
+      if (!e.button && !space && !stamp && !carry && tool === 'select') { const q = pick(x, y); if (movable(q)) grab.item = q; }
+      if (!e.button && !space && !stamp && !carry && builds() && (isLine() || tool === 'rect' && PIECES[piece].layer !== 'dev')) {
         const t = hover = aim(x, y); hot = null; begin(); grab.build = true;
         drag = isLine() ? {v: views.plan, mode: 'line', a: {U: 'x', V: 'y', W: 'z'}, from: t.node, to: t.node} : {v: views.plan, mode: 'rect', from: t, to: t}; draw();
       } else cv.style.cursor = 'grabbing';
@@ -459,7 +487,10 @@ const V3 = (() => {
         }
         say(); return draw();
       }
-      if (!grab.moved && Math.hypot(x - grab.x0, y - grab.y0) < 4) return; if (!grab.moved) { grab.moved = true; hover = null; hot = null; }
+      if (!grab.moved && Math.hypot(x - grab.x0, y - grab.y0) < 4) return; if (!grab.moved) {
+        grab.moved = true; hover = null; hot = null; if (grab.item && lifted(grab.x0, grab.y0)) renderSel();
+      }
+      if (grab.carry) { if (carry) hover = aim(x, y); say(); return draw(); }
       if (grab.pan) pan(x - grab.x, y - grab.y); else { cam.yaw -= (x - grab.x) * .008; cam.pitch = Math.min(1.5, Math.max(.2, cam.pitch + (y - grab.y) * .006)); }
       grab.x = x; grab.y = y; draw();
     });
@@ -471,8 +502,12 @@ const V3 = (() => {
         const t = drag.mode === 'rect' ? drag.from : null; applyDrag(); if (t) raise(t); else raise({p: {x: Math.floor(drag.to.x / 4), y: Math.floor(drag.to.y / 4), z: Math.floor(Math.max(drag.from.z, drag.to.z) / 4)}});
         drag = null; sel = null; commit(); return e.pointerType === 'touch' ? (hover = null, draw()) : over3d();
       }
+      if (g.carry) {
+        const [x, y] = local(e); if (carry) { if (e.type === 'pointercancel' || x < 0 || y < 0 || x > cv.clientWidth || y > cv.clientHeight) cancelCarry(); else dropCarry(aim(x, y)); }
+        refresh(); return e.pointerType === 'touch' ? (inside = false, hover = null, draw()) : over3d();
+      }
       if (e.type === 'pointercancel') return;
-      if (!g.moved && !g.button && !g.pan) click(...local(e)); else if (!g.moved && g.button === 2 && stamp) { stamp = null; refresh(); }
+      if (!g.moved && !g.button && !g.pan) click(...local(e)); else if (!g.moved && g.button === 2) letGo();
       if (e.pointerType === 'touch') { inside = false; hover = null; draw(); } else over3d();
     };
     cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
@@ -485,7 +520,7 @@ const V3 = (() => {
     if (x > 30 && y > 24 && x < v.cv.clientWidth && y < v.cv.clientHeight) return; v.ox += v.cv.clientWidth / 2 - x; v.oy += v.cv.clientHeight / 2 - y; sync(v);
   }
   return {
-    init, turn, fit, lift, cam, project, pick, aim, rehover: over3d,
+    init, turn, fit, lift, raise, anchor, cam, project, pick, aim, rehover: over3d,
     get ok() { return !!gl; }, get inside() { return inside && ui.mode === 'iso'; }, get hot() { return ui.mode === 'iso' && inside ? hot : null; }, get picks() { return picks; },
     sync: () => fromPlan(), redraw() { marks = true; if (drag && (drag.mode === 'paint' || drag.mode === 'erase') || stamped !== stateKey()) dirty = true; if (hot && !doc.data[hot.L][hot.k]) { hot = null; say(); } render(); },
     arrow(dx, dy) { pan(dx * 60, dy * 60); draw(); }, zoom(f) { zoomAt(cv.clientWidth / 2, cv.clientHeight / 2, f); planS = views.plan.s; draw(); },
