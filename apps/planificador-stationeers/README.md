@@ -1,6 +1,6 @@
 # Planificador de bases de Stationeers
 
-Editor de bases por plantas, con una vista 3D o un corte lateral debajo. Se edita en la planta y en el corte; el 3D sirve para ver y seleccionar.
+Editor de bases por plantas, con una vista 3D o un corte lateral debajo. Se construye en cualquiera de ellas.
 
 ## Abrirlo
 
@@ -23,7 +23,10 @@ Los planos se guardan solos en el navegador. El menú «Plano» crea uno nuevo, 
 - Muestra la planta activa y las de debajo. «plantas de encima» añade el resto.
 - «Bajar las que tapan» baja las paredes, puertas y frames que quedan entre la cámara y una sala. También se pueden ver todas enteras o todas bajadas.
 - Un equipo en alto lleva una plomada hasta el suelo. Al señalarlo se lee dónde está, y con un clic se selecciona.
-- Lo que vas a colocar en la planta se ve antes en 3D. «Corte» recupera la vista de corte.
+- Un clic coloca la pieza en la superficie que señalas: suelo, pared, o lado o parte de arriba de un frame. Una pared se levanta en el borde más cercano. Antes del clic se ve dónde irá.
+- Con «Techo», o manteniendo Mayús, la pieza cuelga del techo de la planta activa, que se ve transparente. Un frame o una pared pasan a ser ese techo.
+- Con cables, tuberías y «Rectángulo», arrastrar traza; para girar usa entonces el botón central, los botones o las teclas. «Borrar» y «Pintar» actúan con un clic.
+- Un clic en una máquina la selecciona, salvo con un cable o una tubería en la mano. «Corte» recupera la vista de corte.
 
 ## Cables y tuberías
 
