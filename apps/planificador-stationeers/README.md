@@ -1,6 +1,6 @@
 # Planificador de bases de Stationeers
 
-Editor de bases por plantas con un corte lateral. Las dos vistas se editan igual.
+Editor de bases por plantas, con una vista 3D o un corte lateral debajo. Se edita en la planta y en el corte; el 3D sirve para ver y seleccionar.
 
 ## Abrirlo
 
@@ -16,6 +16,14 @@ Los planos se guardan solos en el navegador. El menú «Plano» crea uno nuevo, 
 - En planta, el suelo se ve como fondo (liso si es frame, rayado si es pared) y el techo como marca en la esquina (rellena o hueca). Una puerta es un hueco con dos hojas.
 - Las vistas están enlazadas: al editar en una, la otra pasa por ese punto, con el mismo zoom.
 - Las máquinas ocupan su medida real en la rejilla de 0,5 m.
+
+## Vista 3D
+
+- Arrastra para girarla, con el botón derecho para moverla, y con la rueda para el zoom. Las teclas , y . la giran un cuarto de vuelta.
+- Muestra la planta activa y las de debajo. «plantas de encima» añade el resto.
+- «Bajar las que tapan» baja las paredes, puertas y frames que quedan entre la cámara y una sala. También se pueden ver todas enteras o todas bajadas.
+- Un equipo en alto lleva una plomada hasta el suelo. Al señalarlo se lee dónde está, y con un clic se selecciona.
+- Lo que vas a colocar en la planta se ve antes en 3D. «Corte» recupera la vista de corte.
 
 ## Cables y tuberías
 
@@ -36,7 +44,7 @@ Con «Seleccionar» marca una zona, ajusta los límites y pulsa «Guardar secci�
 ## Archivos
 
 - `datos.js`: piezas, costes e iconos. Aquí se añaden piezas nuevas.
-- `app.js`: editor. `sw.js`: copia para usar sin conexión; sube la versión de `APP` si cambia la lista de archivos.
+- `app.js`: editor. `vista3d.js`: vista 3D (WebGL, sin bibliotecas). `sw.js`: copia para usar sin conexión; sube la versión de `APP` si cambia la lista de archivos.
 
 `python empaquetar.py` genera un único HTML para abrir con doble clic, con los iconos de `iconos/` dentro. Ni la carpeta ni ese HTML se suben al repositorio.
 

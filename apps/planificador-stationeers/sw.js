@@ -1,6 +1,6 @@
 /* Guarda la aplicación y los iconos de la wiki para usarlos sin conexión. */
-const APP = 'planificador-app-v8', ICONS = 'planificador-iconos-v1';
-const SHELL = ['./', 'index.html', 'app.js', 'datos.js', 'icono.svg', 'manifest.webmanifest'];
+const APP = 'planificador-app-v9', ICONS = 'planificador-iconos-v1';
+const SHELL = ['./', 'index.html', 'app.js', 'vista3d.js', 'datos.js', 'icono.svg', 'manifest.webmanifest'];
 self.addEventListener('install', e => e.waitUntil(caches.open(APP).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(
   caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('planificador-app-') && k !== APP).map(k => caches.delete(k)))).then(() => self.clients.claim())));

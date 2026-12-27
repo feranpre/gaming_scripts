@@ -54,12 +54,13 @@ main{display:flex;flex-direction:column;min-height:0;min-width:0}
 .vbar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:6px 10px;background:var(--panel);border-bottom:1px solid var(--line)}
 .vbar b{font-size:14px}
 .view{position:relative}
-.where{position:absolute;right:8px;bottom:8px;max-width:calc(100% - 16px);padding:3px 8px;border-radius:6px;background:var(--panel);border:1px solid var(--line);pointer-events:none;font-size:13px;font-variant-numeric:tabular-nums}
+.where{position:absolute;z-index:1;right:8px;bottom:8px;max-width:calc(100% - 16px);padding:3px 8px;border-radius:6px;background:var(--panel);border:1px solid var(--line);pointer-events:none;font-size:13px;font-variant-numeric:tabular-nums}
 .seg{display:inline-flex}
 .seg button{border-radius:0;margin-left:-1px;padding:3px 9px}
 .seg button:first-child{border-radius:6px 0 0 6px}.seg button:last-child{border-radius:0 6px 6px 0}
 .num{min-width:2.4em;text-align:center;font-weight:600;font-variant-numeric:tabular-nums}
 canvas{flex:1;min-height:0;width:100%;touch-action:none;display:block;cursor:crosshair}
+#box3d{flex:1;min-height:0;position:relative}#box3d canvas{position:absolute;inset:0;height:100%}#c3d{cursor:grab}#o3d{pointer-events:none}
 #split{height:7px;cursor:row-resize;background:var(--line);touch-action:none}
 .sec-item{padding:8px 0;border-top:1px solid var(--line)}
 .sec-item .nm{font-weight:600;overflow-wrap:anywhere}
@@ -147,13 +148,18 @@ summary{cursor:pointer}
     <canvas id="cPlan"></canvas>
   </section>
   <div id="split" title="Arrastra para cambiar el tamaño"></div>
-  <section class="view" id="vCut" style="flex-grow:.75" aria-label="Corte lateral">
-    <div class="vbar"><b>Corte</b>
+  <section class="view" id="vCut" style="flex-grow:.75" aria-label="Vista 3D o corte lateral">
+    <div class="vbar"><span class="seg" id="mode" role="group" aria-label="Vista de abajo"></span>
+      <span class="row" data-in="iso"><span class="seg" role="group" aria-label="Girar la vista"><button id="turnL" title="Girar a la izquierda (,)" aria-label="Girar la vista a la izquierda">⟲</button><button id="turnR" title="Girar a la derecha (.)" aria-label="Girar la vista a la derecha">⟳</button></span>
+      Paredes <span class="seg" id="walls" role="group" aria-label="Paredes"></span>
+      <label title="Muestra también lo que hay por encima de la planta activa"><input type="checkbox" id="allUp"> plantas de encima</label></span>
+      <span class="row" data-in="cut">
       <span class="seg" id="cutDir" role="group" aria-label="Dirección del corte"></span>
       <button id="ctDown" aria-label="Corte anterior">−</button><span class="num" id="ct"></span><button id="ctUp" aria-label="Corte siguiente">+</button>
-      <span class="seg" data-depth="cut" role="group" aria-label="Cara al pulsar en el centro"></span>
-      <span class="where" id="wCut"></span></div>
-    <canvas id="cCut"></canvas>
+      <span class="seg" data-depth="cut" role="group" aria-label="Cara al pulsar en el centro"></span></span>
+      <span class="where" data-in="cut" id="wCut"></span><span class="where" data-in="iso" id="wIso"></span></div>
+    <canvas id="cCut" data-in="cut"></canvas>
+    <div id="box3d" data-in="iso"><canvas id="c3d" aria-label="Vista 3D"></canvas><canvas id="o3d"></canvas></div>
   </section>
 </main>
 <div id="gripR" class="grip" role="separator" aria-orientation="vertical" aria-label="Ancho de la barra derecha" tabindex="0" title="Arrastra para cambiar el ancho. Doble clic: ocultar"></div>
@@ -203,6 +209,7 @@ summary{cursor:pointer}
   <input type="file" id="fIco" accept="image/*" multiple hidden>
   <h2>Atajos</h2>
   <p class="note"><b>Moverse:</b> flechas, arrastrar con el botón derecho, o dos dedos. <b>Zoom:</b> + y −, rueda del ratón, o pellizco. Las teclas actúan sobre la vista en la que está el ratón.</p>
+  <p class="note"><b>Vista 3D:</b> arrastra para girarla, con el botón derecho para moverla. Las teclas , y . la giran un cuarto de vuelta. Haz clic en una máquina para seleccionarla.</p>
   <p class="note">Mayús: usar la otra cara (techo o suelo). G: girar la máquina seleccionada, la que está bajo el ratón o la que vas a colocar. E: borrar. P: pintar una línea. Z: marcar una zona. H: ocultar o mostrar las zonas. [ y ]: ocultar las barras. Re Pág y Av Pág: cambiar de planta.</p>
 </aside>
 
@@ -211,6 +218,7 @@ summary{cursor:pointer}
 <div id="toast" role="status" hidden></div>
 
 <script src="datos.js"></script>
+<script src="vista3d.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

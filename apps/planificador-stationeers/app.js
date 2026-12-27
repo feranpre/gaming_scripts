@@ -32,7 +32,7 @@ const store = {
   get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } },
 };
-const ui = {l: 264, r: 272, hl: false, hr: false, split: .58, open: ['Frames', 'Paredes', 'Puertas'], ...store.get('sbp.ui')};
+const ui = {l: 264, r: 272, hl: false, hr: false, split: .5, mode: 'iso', walls: 'cut', all: false, open: ['Frames', 'Paredes', 'Puertas'], ...store.get('sbp.ui')};
 let saveTimer = 0, toastTimer = 0;
 function flush() {
   clearTimeout(saveTimer); saveTimer = 0;
@@ -402,11 +402,14 @@ function copySel(move) {
 
 /* ---------- Entrada ---------- */
 let space = false; const touches = new Map(); let pinch = null; const wheel = {t: 0, mouse: false};
+// Una rueda de ratón empieza con un salto grande (120, o una fracción si la pantalla está escalada) y sin desplazamiento lateral; un panel táctil, poco a poco.
+const isMouseWheel = e => e.deltaMode > 0 || !e.deltaX && Math.abs(e.wheelDeltaY ?? 0) >= 50;
 function local(v, e) { const r = v.cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
 function zoom(v, x, y, f) { const s = Math.min(160, Math.max(12, v.s * f)), k = s / v.s; v.ox = x - (x - v.ox) * k; v.oy = y - (y - v.oy) * k; v.s = s; }
 /* Vistas enlazadas: mismo zoom, y con el corte oeste–este también las mismas columnas. */
 function sync(v) {
   if (!$('link').checked) return;
+  if (ui.mode === 'iso') return V3.sync();
   const o = v.id === 'plan' ? views.cut : views.plan;
   zoom(o, o.cv.clientWidth / 2, o.cv.clientHeight / 2, v.s / o.s); if (cut.dir === 'x') o.ox = v.ox;
 }
@@ -422,8 +425,8 @@ for (const v of Object.values(views)) {
   c.addEventListener('contextmenu', e => e.preventDefault());
   c.addEventListener('wheel', e => {
     e.preventDefault(); const [x, y] = local(v, e), now = e.timeStamp;
-    // Una rueda de ratón avanza a saltos de 120 sin desplazamiento lateral; un panel táctil, poco a poco. Se decide al empezar el gesto.
-    if (now - wheel.t > 250) wheel.mouse = e.deltaMode > 0 || !e.deltaX && !!e.wheelDeltaY && e.wheelDeltaY % 120 === 0;
+    // Se decide al empezar el gesto.
+    if (now - wheel.t > 250) wheel.mouse = isMouseWheel(e);
     wheel.t = now;
     if (e.ctrlKey) zoom(v, x, y, Math.exp(-Math.max(-30, Math.min(30, e.deltaY)) * .01)); // pellizco
     else if (wheel.mouse && !e.shiftKey) zoom(v, x, y, Math.exp(-Math.max(-120, Math.min(120, e.deltaY * (e.deltaMode ? 30 : 1))) * .0015));
@@ -517,6 +520,9 @@ addEventListener('keydown', e => {
     return;
   }
   const arrow = {arrowleft: [1, 0], arrowright: [-1, 0], arrowup: [0, 1], arrowdown: [0, -1]}[k], v = hover?.v ?? views.plan;
+  if (ui.mode === 'iso' && (k === ',' || k === '.')) return V3.turn(k === ',' ? -1 : 1);
+  if (arrow && V3.inside) { e.preventDefault(); return V3.arrow(...arrow); }
+  if ('+=-_'.includes(k) && V3.inside) { e.preventDefault(); return V3.zoom('+='.includes(k) ? 1.2 : 1 / 1.2); }
   if (arrow) { e.preventDefault(); const n = Math.max(40, v.s); v.ox += arrow[0] * n; v.oy += arrow[1] * n; sync(v); return draw(); }
   if ('+=-_'.includes(k)) { e.preventDefault(); zoom(v, v.cv.clientWidth / 2, v.cv.clientHeight / 2, '+='.includes(k) ? 1.2 : 1 / 1.2); sync(v); return draw(); }
   if (e.code === 'Space' && !e.target.closest('button')) { e.preventDefault(); space = true; }
@@ -526,7 +532,7 @@ addEventListener('keydown', e => {
   else if (k === '[') toggleSide('l'); else if (k === ']') toggleSide('r');
   else if ((k === 'delete' || k === 'backspace') && sel) edit(removeSel);
   else if (k === 'pageup' || k === 'pagedown') { e.preventDefault(); setLevel(level + (k === 'pageup' ? 1 : -1)); }
-  else { const t = TOOLS.find(t => t[2].toLowerCase() === k); if (t) setTool(t[0]); }
+  else { const t = tools().find(t => t[2].toLowerCase() === k); if (t) setTool(t[0]); }
 });
 addEventListener('keyup', e => { if (e.code === 'Space') space = false; });
 addEventListener('blur', () => space = false);
@@ -536,7 +542,17 @@ addEventListener('drop', e => { e.preventDefault(); const f = [...e.dataTransfer
 /* ---------- Dibujo ---------- */
 const dark = matchMedia('(prefers-color-scheme:dark)'); dark.addEventListener('change', () => draw());
 let queued = false;
-function draw() { if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; for (const v of Object.values(views)) render(v); }); }
+function draw() { if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; for (const v of Object.values(views)) render(v); if (ui.mode === 'iso') V3.redraw(); }); }
+const renderPlan = () => render(views.plan);
+/* Lo que se vería al pulsar ahora, para enseñarlo también en 3D. */
+function preview() {
+  if (!hover || drag && drag.mode !== 'rect' && drag.mode !== 'line') return [];
+  if (stamp) return [...placed(stamp, stampAt(hover))];
+  if (drag?.mode === 'line') return lineRoute(drag.a, drag.from, drag.to, drag.first).map(k => ['lines', k, made()]);
+  if (drag) return rectKeys(drag.from, drag.to).map(([L, k]) => [L, k, made()]);
+  const L = LAYER_OF[PIECES[piece].layer]; if (tool !== 'paint' && tool !== 'rect' || L === 'lines') return [];
+  return [[L, L === 'cells' ? hover.cell : L === 'faces' ? hover.face : hover.dev, made()]];
+}
 function render(v) {
   const c = v.cv, r = devicePixelRatio || 1, W = c.clientWidth, H = c.clientHeight;
   if (!W || !H) return;
@@ -720,7 +736,7 @@ function render(v) {
   if (drag?.mode === 'zone' && drag.v === v) { const {from: p, to: q} = drag; zoneBox(pos(a, [Math.min(p.u, q.u), Math.max(p.u, q.u)], [Math.min(p.n, q.n), Math.max(p.n, q.n)]), ZONE_C[nextColor()][1], true); }
 
   /* Línea de corte de la otra vista, con la flecha hacia donde mira */
-  {
+  if (ui.mode === 'cut') {
     const mid = a.flip ? top(level) + s / 2 : cut.dir === 'x' ? top(cut.y) + s / 2 : X(cut.x) + s / 2, vert = !a.flip && cut.dir === 'y';
     g.globalAlpha = .6; g.strokeStyle = g.fillStyle = C.hot; g.lineWidth = 1.5; g.setLineDash([14, 4, 3, 4]);
     vert ? line(mid, 0, mid, H) : line(0, mid, W, mid); g.setLineDash([]); g.globalAlpha = 1;
@@ -768,6 +784,14 @@ function render(v) {
   else if (mine && !drag && (tool === 'paint' || tool === 'rect')) { const L = LAYER_OF[PIECES[piece].layer]; ghost(L, L === 'cells' ? mine.cell : L === 'faces' ? mine.face : mine.dev, preview); }
   else if (mine && tool === 'erase') { g.strokeStyle = '#d3202c'; g.lineWidth = 2; g.strokeRect(...box(mine.u, mine.n, 2)); }
 
+  const pointed3 = v.id === 'plan' && V3.hot; // lo señalado en la vista 3D
+  if (pointed3 && d[pointed3.L][pointed3.k]) {
+    const p = parse(pointed3.k), q = pointed3.L === 'devs' ? devBox(pointed3.k, d.devs[pointed3.k]) : null;
+    if (q ? inSlice(q, a) : p.z === level || p.z === level - 1) {
+      const [x0, y0, w, h] = q ? [q.x[0] / 4, q.y[0] / 4, (q.x[1] - q.x[0]) / 4, (q.y[1] - q.y[0]) / 4] : p.rest[0] === 'x' ? [p.x, p.y, 0, 1] : p.rest[0] === 'y' ? [p.x, p.y, 1, 0] : [p.x, p.y, 1, 1];
+      g.strokeStyle = C.hot; g.lineWidth = 2.5; g.strokeRect(X(x0) - 3, Y(y0) - 3, w * s + 6, h * s + 6);
+    }
+  }
   if (sel?.dev) {
     const it = d.devs[sel.dev], b = it && devBox(sel.dev, it);
     if (b && inSlice(b, a)) { const y = Math.min(Y(b[a.V][0] / 4), Y(b[a.V][1] / 4)); g.strokeStyle = C.hot; g.lineWidth = 3; g.strokeRect(X(b[a.U][0] / 4) - 3, y - 3, (b[a.U][1] - b[a.U][0]) * s / 4 + 6, (b[a.V][1] - b[a.V][0]) * s / 4 + 6); }
@@ -839,6 +863,9 @@ function icon(name, color) {
 const pressed = (b, on) => (b.setAttribute('aria-pressed', on), b);
 const btn = (text, fn, props) => { const b = el('button', {textContent: text, ...props}); b.onclick = fn; return b; };
 function setTool(t) { tool = t; stamp = null; refresh(); }
+/* La línea de corte solo existe con la vista de corte. */
+const tools = () => TOOLS.filter(t => t[0] !== 'cut' || ui.mode === 'cut');
+function setMode(m) { ui.mode = m; if (m === 'iso' && tool === 'cut') tool = 'paint'; store.set('sbp.ui', ui); renderBars(); center(); refresh(); }
 function setLevel(n) { level = Math.max(-99, Math.min(99, n)); refresh(); }
 function setPiece(id) { piece = id; stage = PIECES[id].st.length; stamp = null; if (tool !== 'rect' || PIECES[id].layer === 'dev' || PIECES[id].layer === 'line' || PIECES[id].k === 'door') tool = 'paint'; renderPalette(); refresh(); }
 function renderPalette() {
@@ -883,7 +910,7 @@ function open(d) {
 function center() {
   const parts = [extent(doc.data), ...doc.data.zones].filter(Boolean);
   const b = parts.length ? Object.fromEntries(AX.map(a => [a, [Math.min(...parts.map(p => p[a][0])), Math.max(...parts.map(p => p[a][1]))]])) : {x: [-1, 1], y: [-1, 1], z: [0, 2]}, linked = $('link').checked;
-  const fit = Object.values(views).map(v => {
+  const fit = (ui.mode === 'iso' ? [views.plan] : Object.values(views)).map(v => {
     const a = axes(v), W = v.cv.clientWidth || 600, H = v.cv.clientHeight || 300, w = b[a.U][1] - b[a.U][0] + 1, h = b[a.V][1] - b[a.V][0] + 1;
     return {v, a, W, H, w, h, s: Math.max(14, Math.min(96, (W - 60) / (w + 1), (H - 20) / (h + .6)))};
   });
@@ -892,6 +919,7 @@ function center() {
     const {v, a} = f; v.s = linked ? s : f.s;
     v.ox = 30 + f.W / 2 - (b[a.U][0] + f.w / 2) * v.s; v.oy = 10 + f.H / 2 - (a.flip ? -1 : 1) * (b[a.V][0] + f.h / 2) * v.s;
   }
+  if (ui.mode === 'iso') V3.fit(b);
 }
 const bases = () => lib.filter(d => d.kind === 'base').sort((a, b) => (b.updated ?? 0) - (a.updated ?? 0));
 const when = d => d.updated ? new Date(d.updated).toLocaleString('es', {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'}) : '';
@@ -941,6 +969,7 @@ function goZone(z) {
   if (level < z.z[0] || level > z.z[1]) level = z.z[0];
   for (const a of ['x', 'y']) if (cut[a] < z[a][0] || cut[a] > z[a][1]) cut[a] = z[a][0] + z[a][1] >> 1;
   for (const v of Object.values(views)) { const a = axes(v); v.ox = v.cv.clientWidth / 2 - (z[a.U][0] + z[a.U][1] + 1) / 2 * v.s; v.oy = v.cv.clientHeight / 2 - (a.flip ? -1 : 1) * (z[a.V][0] + z[a.V][1] + 1) / 2 * v.s; }
+  sync(views.plan);
   z.h = false; $('seeZ').checked = true; save(); refresh();
 }
 const LIMS = {x: 'Oeste a este (x)', y: 'Norte a sur (y)', z: 'Plantas (z)'};
@@ -972,9 +1001,13 @@ function renderZones() {
 }
 function renderBars() {
   $('lv').textContent = level; $('ct').textContent = cut.dir === 'x' ? 'y ' + cut.y : 'x ' + cut.x;
-  $('tools').replaceChildren(...TOOLS.map(([id, n, k]) => pressed(btn(n, () => setTool(id), {title: k}), !stamp && tool === id)));
+  $('tools').replaceChildren(...tools().map(([id, n, k]) => pressed(btn(n, () => setTool(id), {title: k}), !stamp && tool === id)));
   $('colors').hidden = tool !== 'color' || !!stamp;
   $('colors').replaceChildren(el('span', {textContent: 'Color de la línea:'}), ...[...PAINTS.keys(), null].map(i => pressed(btn(i === null ? 'Sin pintar' : '', () => { color = i; refresh(); }, i === null ? {} : {className: 'sw', title: PAINTS[i][0], ariaLabel: PAINTS[i][0], style: `--c:${PAINTS[i][1]}`}), color === i)));
+  document.querySelectorAll('[data-in]').forEach(e => { e.hidden = e.dataset.in !== ui.mode; });
+  $('mode').replaceChildren(...[['iso', '3D'], ['cut', 'Corte']].map(([m, n]) => pressed(btn(n, () => setMode(m), m === 'iso' && !V3.ok ? {disabled: true, title: 'Este navegador no tiene WebGL'} : {}), ui.mode === m)));
+  $('walls').replaceChildren(...[['cut', 'Bajar las que tapan'], ['up', 'Enteras'], ['down', 'Bajadas']].map(([m, n]) => pressed(btn(n, () => { ui.walls = m; store.set('sbp.ui', ui); refresh(); }), ui.walls === m)));
+  $('allUp').checked = ui.all;
   $('cutDir').replaceChildren(...[['x', 'Oeste–este'], ['y', 'Norte–sur']].map(([d, n]) => pressed(btn(n, () => { cut.dir = d; center(); refresh(); }), cut.dir === d)));
   document.querySelectorAll('[data-depth]').forEach(s => { const v = s.dataset.depth, a = axes(views[v]); s.title = 'Qué cara se usa al pulsar en el centro de una casilla'; s.replaceChildren(...['low', 'high'].map(d => pressed(btn(a[d], () => { depth[v] = d; refresh(); }), depth[v] === d))); });
   $('bUndo').disabled = !undo.length; $('bRedo').disabled = !redo.length;
@@ -990,6 +1023,8 @@ const zoomBy = f => { const v = views.plan; zoom(v, v.cv.clientWidth / 2, v.cv.c
 $('zIn').onclick = () => zoomBy(1.25); $('zOut').onclick = () => zoomBy(.8); $('zFit').onclick = () => { center(); draw(); };
 $('lvUp').onclick = () => setLevel(level + 1); $('lvDown').onclick = () => setLevel(level - 1);
 const moveCut = n => { cut[cut.dir === 'x' ? 'y' : 'x'] += n; refresh(); };
+$('turnL').onclick = () => V3.turn(-1); $('turnR').onclick = () => V3.turn(1);
+$('allUp').onchange = () => { ui.all = $('allUp').checked; store.set('sbp.ui', ui); draw(); };
 $('ctUp').onclick = () => moveCut(1); $('ctDown').onclick = () => moveCut(-1);
 $('bUndo').onclick = () => travel(undo, redo); $('bRedo').onclick = () => travel(redo, undo);
 $('docName').onchange = () => { doc.name = $('docName').value.trim() || 'Sin nombre'; save(); renderSections(); refresh(); };
@@ -1052,11 +1087,12 @@ $('split').onpointerdown = e => {
   $('split').onpointermove = q => { const f = Math.min(.85, Math.max(.15, (q.clientY - m.top) / m.height)); ui.split = f; applyUi(); };
 };
 $('split').onpointerup = () => $('split').onpointermove = null;
-new ResizeObserver(draw).observe($('cPlan')); new ResizeObserver(draw).observe($('cCut'));
+new ResizeObserver(draw).observe($('cPlan')); new ResizeObserver(draw).observe($('cCut')); new ResizeObserver(draw).observe($('c3d'));
 
 /* ---------- Arranque ---------- */
 lib = (Array.isArray(store.get('sbp.lib')) ? store.get('sbp.lib') : []).filter(d => d?.id && d.data).map(d => ({...d, data: clean(d.data).data}));
 if (!lib.length) { addDoc(makeDoc('base', 'Mi base')); addDoc(makeDoc('seccion', 'Airlock (ejemplo)', clone(AIRLOCK))); }
+if (!V3.init()) ui.mode = 'cut'; else if (ui.mode !== 'cut') ui.mode = 'iso';
 applyUi(); renderPalette();
 open(lib.find(d => d.id === store.get('sbp.active')) ?? lib.find(d => d.kind === 'base') ?? addDoc(makeDoc('base', 'Mi base')));
 navigator.storage?.persist?.();

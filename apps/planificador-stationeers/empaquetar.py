@@ -19,7 +19,7 @@ def cambia(texto, viejo, nuevo):
 html = (base / 'index.html').read_text('utf-8')
 html = cambia(html, '<link rel="manifest" href="manifest.webmanifest">\n', '')
 html = cambia(html, '<link rel="icon" href="icono.svg">\n', '')
-for nombre in ('datos.js', 'app.js'):
+for nombre in ('datos.js', 'vista3d.js', 'app.js'):
     js = (base / nombre).read_text('utf-8')
     assert '</script' not in js
     if nombre == 'datos.js':
