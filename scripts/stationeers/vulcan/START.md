@@ -18,11 +18,11 @@ highlight-style: tango
 code-block-font-size: \footnotesize
 code-block-font-size: \scriptsize
 header-includes:
-- |
-  ```{=latex}
-  \usepackage{awesomebox}
-  \providecommand{\pandocbounded}[1]{#1}
-  ```
+  - |
+    ```{=latex}
+    \usepackage{awesomebox}
+    \providecommand{\pandocbounded}[1]{#1}
+    ```
 pandoc-latex-environment:
   noteblock: [note]
   tipblock: [tip]
@@ -34,15 +34,30 @@ pandoc-latex-environment:
 ## Starting items
 
 - Minimum Supplies
-  - Solar panel
-  - Autolathe
-  - Arc furnace
-  - Power area controller
-  - Small battery charger
-  - water bottle (10L)
-- Waste bags x 10
+  - 20 Iron Frames
+  - 40 Iron Sheets
+  - 1 Active Vent
+  - 3 Potato seeds
+  - Solar power package
+    - Solar pannel
+    - Area Power Controller
+    - Battery Small
+    - Glass Sheets
+  - Production Package
+    - Arc furnace
+    - Autolathe
+    - 2 x Iron Sheets
+    - 4 x Cable Coil
+    - 2 x Plastic Sheet
+  - Cereal Bar Box
+    - 6x Cereal Bar
+  - Water Box Package
+    - 4x Water Packet
+  - Insulated water cannister (10L)
 - Water bottle bag
+  - 4x Water Packet
 - Cereal Bar bag
+  - 6 x Cereal Bar
 - Oxygen tank
 
 ## First base
