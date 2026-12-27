@@ -130,10 +130,10 @@ const devCells = k => { const b = devBox(k, doc.data.devs[k]); return Object.fro
 /* G: gira lo que se está colocando, la selección, la máquina bajo el cursor o la próxima pieza, en ese orden. */
 function turn() {
   if (stamp) { stamp = rotate(stamp); return draw(); }
-  const under = hover && devAt(hover), ks = sel ? sel.dev ? [sel.dev] : Object.keys(doc.data.devs).filter(k => inBox('devs', k, sel)) : under ? [under] : [];
+  const under = V3.inside ? V3.hot?.L === 'devs' && V3.hot.k : hover && devAt(hover), ks = sel ? sel.dev ? [sel.dev] : Object.keys(doc.data.devs).filter(k => inBox('devs', k, sel)) : under ? [under] : [];
   if (ks.length) return edit(() => { for (const k of ks) { const to = turnDev(k); if (sel?.dev) sel = {...devCells(to), by: sel.by, dev: to}; else if (!sel) rot = doc.data.devs[to].r; } });
   if (sel) return toast('En la selección no hay máquinas que girar.');
-  if (PIECES[piece].dim) { rot = (rot + 1) % 4; hover = null; draw(); }
+  if (PIECES[piece].dim) { rot = (rot + 1) % 4; if (V3.inside) V3.rehover(); else { hover = null; draw(); } }
 }
 /* Conexiones de una máquina colocada: casilla del borde (in), casilla de fuera (out), eje y sentido del lado. */
 const PORT = {o: ['objetos', '#8b9096'], g: ['gas', '#eab308'], l: ['líquido', '#2f7fe0'], p: ['corriente', '#d9480f'], d: ['datos', '#2f9e44'], x: ['corriente y datos', '#d9480f']};
@@ -286,13 +286,13 @@ function lineNode(t) {
   return base;
 }
 /* Recorrido en L entre dos casillas; si la última es de otra línea a otra altura, sube o baja hasta ella. */
-function lineRoute(a, from, to, first) {
+function lineRoute(a, from, to, first, down) {
   const kind = PIECES[piece].k, keys = []; let q = {x: from.x, y: from.y, z: from.z};
   if (from.port && from.port.link === to.port?.link) return keys;
   // Se sale de frente de la conexión de origen, o se llega de frente a la de destino.
   if (from.port) { keys.push(from.port.link); first = from.port.axis; } else if (to.port) first = to.port.axis === a.U ? a.V : a.U;
   if (to.port) keys.push(to.port.link);
-  for (const ax of [...(first === a.V ? [a.V, a.U] : [a.U, a.V]), ...(to.hit ? [a.W] : [])])
+  for (const ax of [...(down ? [a.W] : []), ...(first === a.V ? [a.V, a.U] : [a.U, a.V]), ...(to.hit ? [a.W] : [])])
     while (q[ax] !== to[ax]) { const up = to[ax] > q[ax], n = mod(q, ax, q[ax] + (up ? 1 : -1)); keys.push(lineKey(up ? q : n, ax, kind)); q = n; }
   return keys;
 }
@@ -300,6 +300,7 @@ function lineRoute(a, from, to, first) {
 const area = (z, a) => (z[a.U][1] - z[a.U][0] + 1) * (z[a.V][1] - z[a.V][0] + 1);
 const zonesIn = a => $('seeZ').checked ? doc.data.zones.filter(z => !z.h && a.w >= z[a.W][0] && a.w <= z[a.W][1]).sort((p, q) => area(q, a) - area(p, a)) : [];
 const zoneAt = t => zonesIn(t.a).filter(z => t.u >= z[t.a.U][0] && t.u <= z[t.a.U][1] && t.n >= z[t.a.V][0] && t.n <= z[t.a.V][1]).pop();
+const dragRoute = () => lineRoute(drag.a, drag.from, drag.to, drag.first, drag.down);
 const SIDE = {x: ['Oeste', 'Este'], y: ['Norte', 'Sur'], z: ['Suelo', 'Techo']};
 function what(t) {
   const d = doc.data, r = [`x ${t.p.x}, y ${t.p.y}, planta ${t.p.z}`];
@@ -420,6 +421,18 @@ function follow(t) {
 }
 /* Un trazo con un dedo se cancela si aparece un segundo dedo: era un gesto de zoom. */
 function cancelDrag() { if (!drag) return; if (before !== null) { doc.data = JSON.parse(before); before = null; } drag = null; }
+/* Aplica el rectángulo o la línea que se acaba de arrastrar, en la planta, en el corte o en 3D. */
+function applyDrag() {
+  if (drag.mode === 'rect') for (const [L, k] of rectKeys(drag.from, drag.to)) put(L, k);
+  if (drag.mode === 'line') {
+    const keys = dragRoute(), L = doc.data.lines, kind = PIECES[piece].k;
+    if (!keys.length) toast('Arrastra para trazar la línea.');
+    // Prolongar una línea pintada mantiene su color.
+    const from = AX.flatMap(a => [lineKey(drag.from, a, kind), lineKey(mod(drag.from, a, drag.from[a] - 1), a, kind)]).find(k => L[k]), p = from && L[from].p;
+    for (const k of keys) { const q = L[k]?.p ?? p; L[k] = {t: piece, s: 1}; if (q !== undefined) L[k].p = q; }
+  }
+}
+function paintLine(k) { edit(() => { for (const q of network(k)) color === null ? delete doc.data.lines[q].p : doc.data.lines[q].p = color; }); }
 for (const v of Object.values(views)) {
   const c = v.cv;
   c.addEventListener('contextmenu', e => e.preventDefault());
@@ -445,7 +458,7 @@ for (const v of Object.values(views)) {
     if (e.button) return;
     if (stamp) return placeStamp(t);
     if (tool === 'cut') { if (v.id === 'plan') { drag = {v, mode: 'cut'}; cut.x = t.p.x; cut.y = t.p.y; } else setLevel(t.p.z); return refresh(); }
-    if (tool === 'color') { const k = lineAt(t); if (!k) return toast('Pulsa sobre un cable o una tubería para pintar toda su línea.'); return edit(() => { for (const q of network(k)) color === null ? delete doc.data.lines[q].p : doc.data.lines[q].p = color; }); }
+    if (tool === 'color') { const k = lineAt(t); if (!k) return toast('Pulsa sobre un cable o una tubería para pintar toda su línea.'); return paintLine(k); }
     if (PIECES[piece].layer === 'line' && (tool === 'paint' || tool === 'rect')) { const n = lineNode(t); begin(); drag = {v, mode: 'line', a: t.a, from: n, to: n, high: t.high}; return draw(); }
     drag = {v, mode: tool, x, y, from: t, to: t};
     if (tool === 'select') { drag.keepW = sel && drag.v.id !== sel.by ? sel[t.a.W] : null; sel = {...boxFrom(t, t), by: v.id}; }
@@ -486,15 +499,8 @@ for (const v of Object.values(views)) {
     c.style.cursor = '';
     if (drag.right && stamp && Math.hypot(drag.x - drag.x0, drag.y - drag.y0) < 4) stamp = null; // clic derecho sin arrastrar
     if (e.type === 'pointercancel') { cancelDrag(); return refresh(); }
-    if (drag.mode === 'rect') for (const [L, k] of rectKeys(drag.from, drag.to)) put(L, k);
+    applyDrag();
     if (drag.mode === 'select' && Math.hypot(...local(v, e).map((n, i) => n - [drag.x, drag.y][i])) < 4) { const k = devAt(drag.from); if (k) sel = {...devCells(k), by: v.id, dev: k}; }
-    if (drag.mode === 'line') {
-      const keys = lineRoute(drag.a, drag.from, drag.to, drag.first), L = doc.data.lines, kind = PIECES[piece].k;
-      if (!keys.length) toast('Arrastra para trazar la línea.');
-      // Prolongar una línea pintada mantiene su color.
-      const from = AX.flatMap(a => [lineKey(drag.from, a, kind), lineKey(mod(drag.from, a, drag.from[a] - 1), a, kind)]).find(k => L[k]), p = from && L[from].p;
-      for (const k of keys) { const q = L[k]?.p ?? p; L[k] = {t: piece, s: 1}; if (q !== undefined) L[k].p = q; }
-    }
     if (hover && ['paint', 'erase', 'rect', 'line'].includes(drag.mode)) follow(hover);
     let made = null;
     if (drag.mode === 'zone') {
@@ -548,7 +554,7 @@ const renderPlan = () => render(views.plan);
 function preview() {
   if (!hover || drag && drag.mode !== 'rect' && drag.mode !== 'line') return [];
   if (stamp) return [...placed(stamp, stampAt(hover))];
-  if (drag?.mode === 'line') return lineRoute(drag.a, drag.from, drag.to, drag.first).map(k => ['lines', k, made()]);
+  if (drag?.mode === 'line') return dragRoute().map(k => ['lines', k, made()]);
   if (drag) return rectKeys(drag.from, drag.to).map(([L, k]) => [L, k, made()]);
   const L = LAYER_OF[PIECES[piece].layer]; if (tool !== 'paint' && tool !== 'rect' || L === 'lines') return [];
   return [[L, L === 'cells' ? hover.cell : L === 'faces' ? hover.face : hover.dev, made()]];
@@ -777,7 +783,7 @@ function render(v) {
     const sz = {x: stamp.size[0], y: stamp.size[1], z: stamp.size[2]};
     g.strokeStyle = C.hot; g.lineWidth = 2; g.setLineDash([7, 4]);
     g.strokeRect(X(at[a.U]), Math.min(Y(at[a.V]), Y(at[a.V] + sz[a.V])), sz[a.U] * s, sz[a.V] * s); g.setLineDash([]);
-  } else if (drag?.mode === 'line') { if (drag.v === v) drawLines(lineRoute(drag.a, drag.from, drag.to, drag.first).filter(k => lineSeen(k, a)).map(k => [k, preview])); }
+  } else if (drag?.mode === 'line') { if (drag.v === v) drawLines(dragRoute().filter(k => lineSeen(k, a)).map(k => [k, preview])); }
   else if (mine && PIECES[piece].layer === 'line' && (tool === 'paint' || tool === 'rect')) {
     const n = lineNode(mine), [x, y] = n.port ? portXY(v, a, n.port) : lineXY(v, a, n, PIECES[piece].k); g.beginPath(); g.arc(x, y, n.hit ? 7 : 4, 0, 7); g.fillStyle = PIECES[piece].c; g.fill(); if (n.hit) { g.strokeStyle = C.ink; g.lineWidth = 2; g.stroke(); }
   } else if (drag?.mode === 'rect' && drag.v === v) for (const [L, k] of rectKeys(drag.from, drag.to)) ghost(L, k, preview);
@@ -804,7 +810,7 @@ function render(v) {
   const rule = a.flip ? 60 : 26, step = s < 26 ? 5 : 1; g.globalAlpha = .9; g.fillStyle = C.bg; g.fillRect(0, 0, W, 20); g.fillRect(0, 0, rule, H); g.globalAlpha = 1;
   for (let u = u0; u <= u1; u++) if (u % step === 0 && X(u) + s / 2 > rule + 8) text(u, X(u) + s / 2, 11, 12, C.mute, 'center', 400);
   for (let n = n0; n <= n1; n++) if (n % step === 0 && top(n) + s / 2 > 28) text(a.flip ? 'Planta ' + n : n, 5, top(n) + s / 2, 12, n === level && a.flip ? C.hot : C.mute, 'left', n === level && a.flip ? 600 : 400);
-  v.where.textContent = drag?.mode === 'line' && drag.v === v ? `${fmt(lineRoute(drag.a, drag.from, drag.to, drag.first).length / 2)} m` : mine ? what(mine) : v.id === 'plan' ? 'Norte arriba · casilla de 2 m' : cut.dir === 'x' ? 'Mirando al norte' : 'Mirando al este';
+  v.where.textContent = drag?.mode === 'line' && drag.v === v ? `${fmt(dragRoute().length / 2)} m` : mine ? what(mine) : v.id === 'plan' ? 'Norte arriba · casilla de 2 m' : cut.dir === 'x' ? 'Mirando al norte' : 'Mirando al este';
 }
 
 /* ---------- Iconos: se descargan de la wiki una vez y se guardan en el navegador ---------- */
@@ -866,7 +872,7 @@ function setTool(t) { tool = t; stamp = null; refresh(); }
 /* La línea de corte solo existe con la vista de corte. */
 const tools = () => TOOLS.filter(t => t[0] !== 'cut' || ui.mode === 'cut');
 function setMode(m) { ui.mode = m; if (m === 'iso' && tool === 'cut') tool = 'paint'; store.set('sbp.ui', ui); renderBars(); center(); refresh(); }
-function setLevel(n) { level = Math.max(-99, Math.min(99, n)); refresh(); }
+function setLevel(n) { level = Math.max(-99, Math.min(99, n)); V3.lift(); refresh(); }
 function setPiece(id) { piece = id; stage = PIECES[id].st.length; stamp = null; if (tool !== 'rect' || PIECES[id].layer === 'dev' || PIECES[id].layer === 'line' || PIECES[id].k === 'door') tool = 'paint'; renderPalette(); refresh(); }
 function renderPalette() {
   const box = $('palette'), P = PIECES[piece], st = $('stage'), q = $('find').value.trim().toLowerCase(), groups = new Map(); box.replaceChildren();
@@ -967,6 +973,7 @@ function addZone(b) {
 function nameZone(id) { if (ui.hr) toggleSide('r'); const n = document.querySelector(`[data-zone="${id}"] input[type=text]`); n?.focus(); n?.select(); }
 function goZone(z) {
   if (level < z.z[0] || level > z.z[1]) level = z.z[0];
+  V3.lift();
   for (const a of ['x', 'y']) if (cut[a] < z[a][0] || cut[a] > z[a][1]) cut[a] = z[a][0] + z[a][1] >> 1;
   for (const v of Object.values(views)) { const a = axes(v); v.ox = v.cv.clientWidth / 2 - (z[a.U][0] + z[a.U][1] + 1) / 2 * v.s; v.oy = v.cv.clientHeight / 2 - (a.flip ? -1 : 1) * (z[a.V][0] + z[a.V][1] + 1) / 2 * v.s; }
   sync(views.plan);

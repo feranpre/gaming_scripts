@@ -151,6 +151,7 @@ summary{cursor:pointer}
   <section class="view" id="vCut" style="flex-grow:.75" aria-label="Vista 3D o corte lateral">
     <div class="vbar"><span class="seg" id="mode" role="group" aria-label="Vista de abajo"></span>
       <span class="row" data-in="iso"><span class="seg" role="group" aria-label="Girar la vista"><button id="turnL" title="Girar a la izquierda (,)" aria-label="Girar la vista a la izquierda">⟲</button><button id="turnR" title="Girar a la derecha (.)" aria-label="Girar la vista a la derecha">⟳</button></span>
+      <span class="seg" data-depth="plan" role="group" aria-label="Dónde se pega la pieza"></span>
       Paredes <span class="seg" id="walls" role="group" aria-label="Paredes"></span>
       <label title="Muestra también lo que hay por encima de la planta activa"><input type="checkbox" id="allUp"> plantas de encima</label></span>
       <span class="row" data-in="cut">
@@ -209,7 +210,7 @@ summary{cursor:pointer}
   <input type="file" id="fIco" accept="image/*" multiple hidden>
   <h2>Atajos</h2>
   <p class="note"><b>Moverse:</b> flechas, arrastrar con el botón derecho, o dos dedos. <b>Zoom:</b> + y −, rueda del ratón, o pellizco. Las teclas actúan sobre la vista en la que está el ratón.</p>
-  <p class="note"><b>Vista 3D:</b> arrastra para girarla, con el botón derecho para moverla. Las teclas , y . la giran un cuarto de vuelta. Haz clic en una máquina para seleccionarla.</p>
+  <p class="note"><b>Vista 3D:</b> arrastra para girarla, con el botón derecho para moverla. Las teclas , y . la giran un cuarto de vuelta. Un clic coloca la pieza en la superficie que señalas; con «Techo» o Mayús, cuelga del techo. Con cables, tuberías y «Rectángulo», arrastrar traza; gira entonces con el botón central. Un clic en una máquina la selecciona.</p>
   <p class="note">Mayús: usar la otra cara (techo o suelo). G: girar la máquina seleccionada, la que está bajo el ratón o la que vas a colocar. E: borrar. P: pintar una línea. Z: marcar una zona. H: ocultar o mostrar las zonas. [ y ]: ocultar las barras. Re Pág y Av Pág: cambiar de planta.</p>
 </aside>
 

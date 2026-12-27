@@ -1,12 +1,12 @@
 'use strict';
-/* Vista 3D isométrica del panel inferior, con WebGL y sin bibliotecas. Solo muestra: se edita en la planta o en el corte.
+/* Vista 3D isométrica del panel inferior, con WebGL y sin bibliotecas. Se ve, se selecciona y se construye en ella.
    Unidades: 1 = una casilla de 2 m; x este, y sur, z arriba, como en app.js, que se carga después de este archivo.
    La cámara mira desde yaw (0 = sur, 90° = este) con una inclinación pitch y proyección ortográfica. */
 const V3 = (() => {
   const QUARTER = Math.PI / 2, STUB = .1;
-  const cam = {yaw: Math.PI / 4, pitch: .62, x: .5, y: .5, s: 50};
+  const cam = {yaw: Math.PI / 4, pitch: .62, x: .5, y: .5, z: .4, s: 50};
   let gl = null, cv, over, prog, tex, buf = {}, count = {}, far = 100, picks = [], sign = '', anim = 0, goal = null, stamped = '', size = null, marks = true, dirty = true;
-  let hot = null, inside = false, drag = null, pinch = null; const touches = new Map();
+  let hot = null, inside = false, grab = null, pinch = null, shift = false, mouse = null; const touches = new Map();
 
   /* ---------- Cámara ---------- */
   const basis = () => {
@@ -14,7 +14,7 @@ const V3 = (() => {
     return {r: [C, -S, 0], u: [-S * s, -C * s, c], d: [S * c, C * c, s]};
   };
   const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-  const eye = () => [cam.x, cam.y, level + .4];
+  const eye = () => [cam.x, cam.y, cam.z];
   function project(p, B = basis()) { const e = eye(), q = [p[0] - e[0], p[1] - e[1], p[2] - e[2]]; return [cv.clientWidth / 2 + dot(q, B.r) * cam.s, cv.clientHeight / 2 - dot(q, B.u) * cam.s]; }
   function pan(dx, dy) {
     const S = Math.sin(cam.yaw), C = Math.cos(cam.yaw), a = -dx / cam.s, b = dy / cam.s / Math.sin(cam.pitch);
@@ -33,13 +33,15 @@ const V3 = (() => {
     cam.x = (v.cv.clientWidth / 2 - v.ox) / v.s; cam.y = (v.cv.clientHeight / 2 - v.oy) / v.s;
   }
   function fit(b) {
-    cam.x = (b.x[0] + b.x[1] + 1) / 2; cam.y = (b.y[0] + b.y[1] + 1) / 2;
+    lift(); cam.x = (b.x[0] + b.x[1] + 1) / 2; cam.y = (b.y[0] + b.y[1] + 1) / 2;
     const B = basis(), e = eye(), top = Math.max(b.z[0], ui.all ? b.z[1] : Math.min(b.z[1], level)) + 1; let w = 1, h = 1;
     for (const x of [b.x[0], b.x[1] + 1]) for (const y of [b.y[0], b.y[1] + 1]) for (const z of [Math.max(b.z[0], level - 1), top]) {
       const q = [x - e[0], y - e[1], z - e[2]]; w = Math.max(w, Math.abs(dot(q, B.r))); h = Math.max(h, Math.abs(dot(q, B.u)));
     }
     cam.s = Math.max(14, Math.min(110, ((cv.clientWidth || 600) / 2 - 24) / w, ((cv.clientHeight || 300) / 2 - 18) / h)); planS = views.plan.s;
   }
+  /* La cámara cambia de altura al elegir planta, no al construir, para que la vista no salte. */
+  const lift = () => { cam.z = level + .4; };
   /* Un cuarto de vuelta, siempre hasta una esquina. */
   function turn(n) {
     cancelAnimationFrame(anim); const from = cam.yaw, to = goal = (Math.round(((goal ?? from) - QUARTER / 2) / QUARTER + n) + .5) * QUARTER;
@@ -202,9 +204,9 @@ const V3 = (() => {
       const p = parse(k), P = PIECES[d.cells[k].t], col = rgb(P.c), b = [p.x, p.y, p.z, p.x + 1, p.y + 1, p.z + (h || 1)], at = (x, y, z) => H.get([p.x + x, p.y + y, p.z + z].join()) ?? 0;
       if (!h) { beams([p.x, p.y, p.z, p.x + 1, p.y + 1, p.z + (low.cell(p) ? STUB : 1)], .07, col, out.solid, rgb(P.d)); if (d.cells[k].s === 2) box([p.x + .07, p.y + .07, p.z + .07, p.x + .93, p.y + .93, p.z + (low.cell(p) ? STUB : .93)], col, {a: .3, edge: null}); }
       else box(b, col, {edge: rgb(P.d), skip: f => f === 'top' ? h === 1 && at(0, 0, 1) > 0 : f === 'bottom' ? at(0, 0, -1) === 1 : at(...{N: [0, -1, 0], S: [0, 1, 0], W: [-1, 0, 0], E: [1, 0, 0]}[f]) >= h});
-      picks.push({b, L: 'cells', k});
+      picks.push({b, L: 'cells', k, low: h ? h < 1 : low.cell(p)});
     }
-    for (const k in d.faces) { const p = parse(k), f = p.rest[0]; if (!shown(p.z)) continue; const s = low.face(p, f); face(p, f, d.faces[k], s); picks.push({b: faceBox(p, f, s ? STUB : 1), L: 'faces', k}); }
+    for (const k in d.faces) { const p = parse(k), f = p.rest[0]; if (!shown(p.z)) continue; const s = low.face(p, f); face(p, f, d.faces[k], s); picks.push({b: faceBox(p, f, s ? STUB : 1), L: 'faces', k, low: s}); }
     for (const k in d.lines) {
       if (!lineShown(k) || !lineEnds(k).some(q => shown(Math.floor(q.z / 4)))) continue;
       const it = d.lines[k], P = PIECES[it.t], col = it.p === undefined ? rgb(P.c) : rgb(PAINTS[it.p][1]);
@@ -220,12 +222,21 @@ const V3 = (() => {
   /* Lo que se va a colocar, la casilla bajo el ratón en la planta y la selección: cambia con el ratón, va aparte para no rehacer la base. */
   function buildMarks() {
     const d = doc.data, HOT = rgb(dark.matches ? '#f08a55' : '#b4481a'); out = {ghost: [], top: []};
-    const mark = (b, t = .014) => beams(b, t, HOT, out.top), ghost = preview();
+    const RED = rgb('#d3202c'), mark = (b, t = .014, c = HOT) => beams(b, t, c, out.top), ghost = preview(), building = !stamp && (tool === 'paint' || tool === 'rect');
+    if (building && ceiling()) { // techo de la planta activa, transparente, para saber de dónde se cuelga
+      const z = level + 1, g = rgb(dark.matches ? '#8b949c' : '#6b737b'), E = size, x0 = E.x[0] - 1, x1 = E.x[1] + 2, y0 = E.y[0] - 1, y1 = E.y[1] + 2, t = .006;
+      for (let x = x0; x <= x1; x++) box([x - t, y0, z, x + t, y1, z + t], g, {a: .5, edge: null, list: out.ghost}); for (let y = y0; y <= y1; y++) box([x0, y - t, z, x1, y + t, z + t], g, {a: .5, edge: null, list: out.ghost});
+      const roof = (p, it) => quad(out.ghost, rgb(PIECES[it.t].c), .3, [p.x + .03, p.y + .03, z], [p.x + .97, p.y + .03, z], [p.x + .97, p.y + .97, z], [p.x + .03, p.y + .97, z]);
+      for (const k in d.cells) { const p = parse(k); if (p.z === z) roof(p, d.cells[k]); } for (const k in d.faces) { const p = parse(k); if (p.z === z && p.rest[0] === 'z') roof(p, d.faces[k]); }
+    }
     for (const [L, k, it] of ghost) {
       const p = parse(k), b = L === 'cells' ? [p.x, p.y, p.z, p.x + 1, p.y + 1, p.z + 1] : L === 'faces' ? faceBox(p, p.rest[0]) : L === 'devs' ? devSolid(k, it) : lineBox(k, it);
-      box(b, rgb(PIECES[it.t].c), {a: .55, edge: null, list: out.ghost}); if (ghost.length < 60 || L === 'devs') mark(b);
+      const bad = L === 'devs' && !stamp && blocked(k, it); box(b, bad ? RED : rgb(PIECES[it.t].c), {a: .55, edge: null, list: out.ghost}); if (ghost.length < 60 || L === 'devs') mark(b, .014, bad ? RED : HOT);
+      if (L === 'devs' && b[2] - p.z > .01) { const x = (b[0] + b[3]) / 2, y = (b[1] + b[4]) / 2; box([x - .008, y - .008, p.z, x + .008, y + .008, b[2]], HOT, {edge: null, list: out.top}); mark([b[0], b[1], p.z, b[3], b[4], p.z + .01], .01); }
     }
-    if (hover && !ghost.length) { const p = hover.p; mark([p.x, p.y, p.z, p.x + 1, p.y + 1, p.z + .03]); }
+    if (hover?.node && !ghost.length && building) { const c = AX.map(a => (hover.node[a] + .5) / 4), n = hover.node.hit ? .07 : .045; box([...c.map(m => m - n), ...c.map(m => m + n)], HOT, {edge: null, list: out.top}); }
+    else if (hover && !ghost.length && !hover.solid) { const p = hover.p; mark([p.x, p.y, p.z, p.x + 1, p.y + 1, p.z + .03]); }
+    if (hot && tool === 'erase' && !stamp) { const q = picks.find(q => q.L === hot.L && q.k === hot.k); if (q) mark(q.b, .02, RED); }
     if (sel?.dev) { if (d.devs[sel.dev]) mark(devSolid(sel.dev, d.devs[sel.dev]), .025); }
     else if (sel) mark([sel.x[0], sel.y[0], sel.z[0], sel.x[1] + 1, sel.y[1] + 1, sel.z[1] + 1], .02);
     upload();
@@ -258,7 +269,7 @@ const V3 = (() => {
     const W = cv.clientWidth, H = cv.clientHeight, r = devicePixelRatio || 1; if (ui.mode !== 'iso' || !gl || gl.isContextLost() || !W || !H) return;
     for (const c of [cv, over]) if (c.width !== Math.round(W * r) || c.height !== Math.round(H * r)) { c.width = Math.round(W * r); c.height = Math.round(H * r); }
     if (dirty || sign !== signature()) build(); if (marks) { buildMarks(); marks = false; }
-    const E = size; far = 20 + Math.hypot(E.x[1] - E.x[0] + 8, E.y[1] - E.y[0] + 8, E.z[1] - E.z[0] + 8) + Math.hypot(cam.x - E.x[0], cam.y - E.y[0], level - E.z[0]);
+    const E = size; far = 20 + Math.hypot(E.x[1] - E.x[0] + 8, E.y[1] - E.y[0] + 8, E.z[1] - E.z[0] + 8) + Math.hypot(cam.x - E.x[0], cam.y - E.y[0], cam.z - E.z[0]);
     const B = basis(), D = dark.matches, bg = rgb(D ? '#181b1f' : '#fafbfb'), U = n => gl.getUniformLocation(prog, n);
     gl.viewport(0, 0, cv.width, cv.height); gl.clearColor(...bg, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.useProgram(prog);
     gl.uniform3fv(U('e'), eye()); gl.uniform3fv(U('r'), B.r); gl.uniform3fv(U('u'), B.u); gl.uniform3fv(U('d'), B.d); gl.uniform2f(U('k'), 2 * cam.s / W, 2 * cam.s / H); gl.uniform1f(U('f'), far);
@@ -287,30 +298,119 @@ const V3 = (() => {
   }
 
   /* ---------- Ratón y dedos ---------- */
-  function pick(mx, my) {
-    const B = basis(), a = (mx - cv.clientWidth / 2) / cam.s, b = (cv.clientHeight / 2 - my) / cam.s, o = eye().map((n, i) => n + B.r[i] * a + B.u[i] * b + B.d[i] * 1000); let best = null, t0 = Infinity;
-    for (const q of picks) {
-      let lo = -Infinity, hi = Infinity;
-      for (let i = 0; i < 3; i++) {
-        const v = -B.d[i]; if (Math.abs(v) < 1e-9) { if (o[i] < q.b[i] || o[i] > q.b[i + 3]) { lo = Infinity; break; } continue; }
-        const p = (q.b[i] - o[i]) / v, s = (q.b[i + 3] - o[i]) / v; lo = Math.max(lo, Math.min(p, s)); hi = Math.min(hi, Math.max(p, s));
-      }
-      if (lo <= hi && lo < t0) { t0 = lo; best = q; }
-    }
-    return best;
+  /* Rayo desde la cámara por un punto de la pantalla. */
+  function ray(mx, my) {
+    const B = basis(), a = (mx - cv.clientWidth / 2) / cam.s, b = (cv.clientHeight / 2 - my) / cam.s;
+    return {o: eye().map((n, i) => n + B.r[i] * a + B.u[i] * b + B.d[i] * 1000), v: B.d.map(n => -n)};
   }
-  function say(q) {
-    if (!q || !doc.data[q.L][q.k]) return $('wIso').textContent = 'Arrastra para girar · clic en una máquina para seleccionarla';
-    const it = doc.data[q.L][q.k], P = PIECES[it.t], p = parse(q.k), r = [P.n]; if (q.L === 'devs') {
-      const b = devBox(q.k, it), low = b.z[0] - p.z * 4, side = [[b.x[0] % 4 === 0, 'x', 0, 'oeste'], [b.x[1] % 4 === 0, 'x', 1, 'este'], [b.y[0] % 4 === 0, 'y', 0, 'norte'], [b.y[1] % 4 === 0, 'y', 1, 'sur']];
-      r.push(!low ? 'en el suelo' : b.z[1] % 4 === 0 ? 'junto al techo' : `a ${fmt(low / 2)} m del suelo`);
-      const c = devCells(q.k), at = side.filter(([on, a, hi]) => { if (!on) return false; const n = {x: c.x[hi], y: c.y[hi], z: p.z}, out = mod(n, a, n[a] + (hi ? 1 : -1)); return doc.data.cells[key(out)] || doc.data.faces[key(hi ? out : n, a)]; }).map(s => s[3]);
-      if (at.length) r.push('contra la pared ' + at.join(' y '));
+  /* Primera pieza que toca el rayo, con la distancia t y el eje de la cara por la que entra. */
+  function cast({o, v}, ok = () => true) {
+    let best = null, t0 = Infinity, axis = 2;
+    for (const q of picks) {
+      if (!ok(q)) continue; let lo = -Infinity, hi = Infinity, f = 2;
+      for (let i = 0; i < 3; i++) {
+        if (Math.abs(v[i]) < 1e-9) { if (o[i] < q.b[i] || o[i] > q.b[i + 3]) { lo = Infinity; break; } continue; }
+        const p = (q.b[i] - o[i]) / v[i], s = (q.b[i + 3] - o[i]) / v[i], n = Math.min(p, s); if (n > lo) { lo = n; f = i; } hi = Math.min(hi, Math.max(p, s));
+      }
+      if (lo <= hi && lo < t0) { t0 = lo; best = q; axis = f; }
     }
-    r.push(`x ${p.x}, y ${p.y}, planta ${p.z}`); $('wIso').textContent = r.join(' · ');
+    return best && {q: best, t: t0, axis};
+  }
+  const pick = (mx, my) => cast(ray(mx, my))?.q ?? null;
+
+  /* ---------- Construir ----------
+     Una pieza se pega a la superficie que señala el ratón: suelo, lado o parte de arriba de un frame, o pared.
+     Con «Techo» (o Mayús) cuelga del techo de la planta activa, esté o no construido.
+     El resultado tiene la misma forma que target() en la planta, y así se comparten vista previa y edición. */
+  const ceiling = () => (depth.plan === 'high') !== shift;
+  const blocked = (k, it) => clashes(k, it).some(q => q !== k || doc.data.devs[q].t !== it.t);
+  function aim(mx, my, lock = null) {
+    const R = ray(mx, my), P = PIECES[piece], up = !stamp && ceiling(), at = t => R.o.map((n, i) => n + R.v[i] * t), flat = z => (z - R.o[2]) / R.v[2];
+    let axis = 'z', sign = 1, h, t;
+    if (lock) { h = lock.h; sign = lock.sign; t = flat(h); }
+    else if (stamp) t = flat(h = level);
+    else if (up) { t = flat(h = level + 1); sign = -1; }
+    else {
+      const c = cast(R, q => !q.low && (q.L === 'cells' || q.L === 'faces'));
+      h = level >= 0 && size.z[0] >= 0 ? 0 : level; t = flat(h);
+      if (c && c.t <= t) {
+        const p = parse(c.q.k); t = c.t; axis = c.q.L === 'faces' ? p.rest[0] : AX[c.axis]; sign = Math.sign(-R.v[AX.indexOf(axis)]) || 1;
+        h = c.q.L === 'faces' ? p[axis] : p[axis] + (sign > 0 ? 1 : 0);
+      }
+    }
+    const X = at(t), hit = {x: X[0], y: X[1], z: X[2]}, p = {};
+    for (const a of AX) p[a] = a === axis ? sign > 0 ? h : h - 1 : Math.floor(hit[a] + (a === 'z' ? 1e-4 : 0));
+    const room = p.z; if (up && P.layer !== 'dev' && P.layer !== 'line') p.z = h; // el techo es el suelo de la planta de encima
+    // Paredes: cerca de un borde del suelo se levantan en él; en el centro hacen de suelo.
+    let edge = false, side = 'z', hi = false;
+    if (axis !== 'z') { edge = true; side = axis; hi = sign < 0; }
+    else if (!up) {
+      const u = hit.x - p.x, n = hit.y - p.y, e = [[u, 'x', false], [1 - u, 'x', true], [n, 'y', false], [1 - n, 'y', true]].sort((a, b) => a[0] - b[0])[0];
+      if (e[0] < .3) { edge = true; side = e[1]; hi = e[2]; }
+    }
+    const m = P.dim ? dimOf(made()) : {x: 1, y: 1, z: 1}, c = {};
+    for (const a of AX) c[a] = a === axis ? sign > 0 ? h * 4 : h * 4 - m[a] : Math.round(hit[a] * 4 - m[a] / 2);
+    if (axis !== 'z') c.z = Math.max(room * 4, Math.min(room * 4 + 4 - m.z, c.z));
+    const v = views.plan;
+    return {v, a: {...axes(v), w: p.z}, u: p.x, n: p.y, p, edge, axis: side, hi, high: up, cell: key(p), face: faceKey(p, side, hi), dev: smallKey(c), at: {x: hit.x * 4, y: hit.y * 4, z: hit.z * 4},
+      mx: px(v, hit.x), my: v.oy + hit.y * v.s, solid: true, lock: up ? {h, sign} : {h: p.z, sign: 1}, node: P.layer === 'line' ? node(mx, my, c) : null};
+  }
+  /* Casilla para cables y tuberías: se engancha a una conexión o a una línea del mismo tipo. */
+  function node(mx, my, c) {
+    const kind = PIECES[piece].k, B = basis(); let best = null, near = 13;
+    for (const k in doc.data.devs) if (shown(parse(k).z)) for (const q of portsOf(k, doc.data.devs[k])) {
+      if (q.kind !== kind) continue; const [x, y] = project(AX.map(a => (q.in[a] + .5 + (a === q.axis ? q.dir * .5 : 0)) / 4), B), d = Math.hypot(x - mx, y - my); if (d < near) { near = d; best = q; }
+    }
+    if (best) return {...best.out, hit: true, port: best};
+    const l = cast(ray(mx, my)); if (l?.q.L === 'lines' && l.q.k.endsWith(kind)) {
+      const far = q => { const [x, y] = project(AX.map(a => (q[a] + .5) / 4), B); return Math.hypot(x - mx, y - my); }; return {...lineEnds(l.q.k).sort((a, b) => far(a) - far(b))[0], hit: true};
+    }
+    return c;
+  }
+  /* La planta activa sube si se construye por encima, para que se vea; nunca baja. */
+  const raise = t => { if (!t.high) level = Math.max(level, t.p.z); cut.x = t.p.x; cut.y = t.p.y; };
+  function place(t) {
+    const L = LAYER_OF[PIECES[piece].layer], k = L === 'cells' ? t.cell : L === 'faces' ? t.face : t.dev;
+    if (L === 'devs' && blocked(k, made())) return toast('Ahí ya hay una máquina. Bórrala antes o busca otro hueco.');
+    sel = null; edit(() => { put(L, k); raise(t); });
+  }
+  const isLine = () => PIECES[piece].layer === 'line', builds = () => tool === 'paint' || tool === 'rect';
+  function click(x, y) {
+    hot = pick(x, y);
+    if (stamp) { hover = aim(x, y); return placeStamp(hover); }
+    if (tool === 'erase') { const q = hot; if (q) { hot = null; edit(() => { delete doc.data[q.L][q.k]; }); } }
+    else if (tool === 'color') hot?.L === 'lines' ? paintLine(hot.k) : toast('Pulsa sobre un cable o una tubería para pintar toda su línea.');
+    else if (hot?.L === 'devs') { sel = {...devCells(hot.k), by: 'plan', dev: hot.k}; level = Math.max(level, parse(hot.k).z); showInPlan(hot.k); refresh(); }
+    else if (builds()) place(aim(x, y));
+    else { sel = null; refresh(); }
+    over3d();
+  }
+  /* Actualiza lo señalado y la vista previa con la última posición del ratón. */
+  function over3d() {
+    if (!mouse || !inside) return; const [x, y] = mouse; hot = pick(x, y); hover = null;
+    if (stamp) hot = null, hover = aim(x, y);
+    else if (builds() && (isLine() || hot?.L !== 'devs')) { hover = aim(x, y); hot = null; }
+    cv.style.cursor = hover ? 'crosshair' : hot && (tool === 'erase' || hot.L === 'devs') ? 'pointer' : ''; say(); draw();
+  }
+  function where(k, it) {
+    const p = parse(k), b = devBox(k, it), low = b.z[0] - p.z * 4, r = [!low ? 'en el suelo' : b.z[1] % 4 === 0 ? 'junto al techo' : `a ${fmt(low / 2)} m del suelo`];
+    const cells = AX.map(a => [Math.floor(b[a][0] / 4), Math.floor((b[a][1] - 1) / 4)]), side = [['x', 0, 'oeste'], ['x', 1, 'este'], ['y', 0, 'norte'], ['y', 1, 'sur']];
+    const at = side.filter(([a, hi]) => { if (b[a][hi] % 4) return false; const n = {x: cells[0][hi], y: cells[1][hi], z: p.z}, o = mod(n, a, n[a] + (hi ? 1 : -1)); return doc.data.cells[key(o)] || doc.data.faces[key(hi ? o : n, a)]; }).map(s => s[2]);
+    if (at.length) r.push('contra la pared ' + at.join(' y ')); r.push(`x ${p.x}, y ${p.y}, planta ${p.z}`); return r.join(' · ');
+  }
+  function say() {
+    const w = $('wIso'), P = PIECES[piece], q = hot && doc.data[hot.L][hot.k] ? hot : null;
+    if (stamp && hover) return w.textContent = `Clic para colocar ${stamp.name}`;
+    if (hover?.solid && builds()) {
+      if (isLine()) return w.textContent = drag ? `${fmt(dragRoute().length / 2)} m` : hover.node.port ? portName(hover.node.port) + ' · arrastra para trazar' : `Arrastra para trazar: ${P.n}`;
+      if (tool === 'rect' && P.layer !== 'dev') return w.textContent = `Arrastra para colocar varias: ${P.n}`;
+      return w.textContent = `Clic para colocar: ${P.n} · ` + (P.dim ? where(hover.dev, made()) : `x ${hover.p.x}, y ${hover.p.y}, planta ${hover.p.z}`);
+    }
+    if (!q) return w.textContent = 'Arrastra para girar · botón derecho para mover';
+    const it = doc.data[q.L][q.k], p = parse(q.k);
+    w.textContent = (tool === 'erase' ? 'Clic para borrar: ' : '') + PIECES[it.t].n + ' · ' + (q.L === 'devs' ? where(q.k, it) : `x ${p.x}, y ${p.y}, planta ${p.z}`);
   }
   const local = e => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
-  function point(q) { if (q?.k === hot?.k && q?.L === hot?.L) return; hot = q; say(q); render(); renderPlan(); } // la planta resalta lo señalado aquí
   function init() {
     cv = $('c3d'); over = $('o3d'); if (!setup()) return false;
     cv.addEventListener('webglcontextlost', e => e.preventDefault()); cv.addEventListener('webglcontextrestored', () => { setup(); render(); });
@@ -326,11 +426,17 @@ const V3 = (() => {
     }, {passive: false});
     let g0 = 1; cv.addEventListener('gesturestart', e => { e.preventDefault(); g0 = 1; });
     cv.addEventListener('gesturechange', e => { e.preventDefault(); zoomAt(...local(e), e.scale / g0); g0 = e.scale; planS = views.plan.s; draw(); });
+    for (const n of ['keydown', 'keyup']) addEventListener(n, e => { if (e.key === 'Shift') { shift = n === 'keydown'; ui.mode === 'iso' && (inside ? !grab && over3d() : draw()); } });
+    addEventListener('blur', () => { shift = false; });
     cv.addEventListener('pointerdown', e => {
-      const [x, y] = local(e); cv.setPointerCapture(e.pointerId); document.activeElement?.blur(); cancelAnimationFrame(anim); goal = null;
-      if (e.pointerType === 'touch') { touches.set(e.pointerId, [x, y]); pinch = null; if (touches.size > 1) { drag = null; return; } }
-      if (drag) return; if (e.button) e.preventDefault();
-      drag = {x, y, x0: x, y0: y, moved: false, pan: e.button === 1 || e.button === 2 || space}; cv.style.cursor = 'grabbing';
+      const [x, y] = local(e); shift = e.shiftKey; cv.setPointerCapture(e.pointerId); document.activeElement?.blur(); cancelAnimationFrame(anim); goal = null;
+      if (e.pointerType === 'touch') { touches.set(e.pointerId, [x, y]); pinch = null; if (touches.size > 1) { cancelDrag(); grab = null; hover = null; return draw(); } }
+      if (grab) return; if (e.button) e.preventDefault(); mouse = [x, y]; inside = true;
+      grab = {x, y, x0: x, y0: y, moved: false, pan: e.button === 2 || space, button: e.button};
+      if (!e.button && !space && !stamp && builds() && (isLine() || tool === 'rect' && PIECES[piece].layer !== 'dev')) {
+        const t = hover = aim(x, y); hot = null; begin(); grab.build = true;
+        drag = isLine() ? {v: views.plan, mode: 'line', a: {U: 'x', V: 'y', W: 'z'}, from: t.node, to: t.node} : {v: views.plan, mode: 'rect', from: t, to: t}; draw();
+      } else cv.style.cursor = 'grabbing';
     });
     cv.addEventListener('pointermove', e => {
       const [x, y] = local(e); inside = true;
@@ -342,22 +448,36 @@ const V3 = (() => {
           pinch = {m, d}; return draw();
         }
       }
-      if (!drag) return point(pick(x, y));
-      if (!drag.moved && Math.hypot(x - drag.x0, y - drag.y0) < 4) return; drag.moved = true;
-      if (drag.pan) { pan(x - drag.x, y - drag.y); draw(); }
-      else { cam.yaw -= (x - drag.x) * .008; cam.pitch = Math.min(1.5, Math.max(.2, cam.pitch + (y - drag.y) * .006)); render(); }
-      drag.x = x; drag.y = y;
+      mouse = [x, y]; shift = e.shiftKey;
+      if (!grab) return over3d();
+      if (grab.build) {
+        if (!drag) return; hover = aim(x, y, drag.mode === 'rect' ? drag.from.lock : null);
+        if (drag.mode === 'rect') drag.to = hover;
+        else {
+          const {from} = drag, n = hover.node, dx = Math.abs(n.x - from.x), dy = Math.abs(n.y - from.y); drag.to = {...n, hit: true}; drag.down = n.z < from.z; // baja antes de avanzar, para no quedar en el aire
+          if (!dx && !dy) drag.first = null; else drag.first ??= dy > dx ? 'y' : 'x';
+        }
+        say(); return draw();
+      }
+      if (!grab.moved && Math.hypot(x - grab.x0, y - grab.y0) < 4) return; if (!grab.moved) { grab.moved = true; hover = null; hot = null; }
+      if (grab.pan) pan(x - grab.x, y - grab.y); else { cam.yaw -= (x - grab.x) * .008; cam.pitch = Math.min(1.5, Math.max(.2, cam.pitch + (y - grab.y) * .006)); }
+      grab.x = x; grab.y = y; draw();
     });
     const up = e => {
-      touches.delete(e.pointerId); pinch = null; cv.style.cursor = ''; const d = drag; drag = null;
-      if (!d || d.moved || d.pan || e.type === 'pointercancel') return;
-      const q = pick(...local(e)); hot = q; say(q);
-      if (q?.L === 'devs') { sel = {...devCells(q.k), by: 'plan', dev: q.k}; level = parse(q.k).z; showInPlan(q.k); } else sel = null;
-      refresh();
+      touches.delete(e.pointerId); pinch = null; const g = grab; grab = null; cv.style.cursor = '';
+      if (!g) return;
+      if (g.build) {
+        if (e.type === 'pointercancel') cancelDrag(); if (!drag) return refresh();
+        const t = drag.mode === 'rect' ? drag.from : null; applyDrag(); if (t) raise(t); else raise({p: {x: Math.floor(drag.to.x / 4), y: Math.floor(drag.to.y / 4), z: Math.floor(Math.max(drag.from.z, drag.to.z) / 4)}});
+        drag = null; sel = null; commit(); return e.pointerType === 'touch' ? (hover = null, draw()) : over3d();
+      }
+      if (e.type === 'pointercancel') return;
+      if (!g.moved && !g.button && !g.pan) click(...local(e)); else if (!g.moved && g.button === 2 && stamp) { stamp = null; refresh(); }
+      if (e.pointerType === 'touch') { inside = false; hover = null; draw(); } else over3d();
     };
     cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
-    cv.addEventListener('pointerleave', () => { inside = false; if (!drag) point(null); });
-    say(null); return true;
+    cv.addEventListener('pointerleave', () => { inside = false; if (!grab) { hot = hover = null; say(); draw(); } });
+    say(); return true;
   }
   /* Si la máquina elegida queda fuera de la planta, la planta va hasta ella. */
   function showInPlan(k) {
@@ -365,9 +485,9 @@ const V3 = (() => {
     if (x > 30 && y > 24 && x < v.cv.clientWidth && y < v.cv.clientHeight) return; v.ox += v.cv.clientWidth / 2 - x; v.oy += v.cv.clientHeight / 2 - y; sync(v);
   }
   return {
-    init, turn, fit, cam, project, pick,
-    get ok() { return !!gl; }, get inside() { return inside && ui.mode === 'iso'; }, get hot() { return ui.mode === 'iso' ? hot : null; }, get picks() { return picks; },
-    sync: () => fromPlan(), redraw() { marks = true; if (before !== null || stamped !== stateKey()) dirty = true; if (hot && !doc.data[hot.L][hot.k]) { hot = null; say(null); } render(); },
+    init, turn, fit, lift, cam, project, pick, aim, rehover: over3d,
+    get ok() { return !!gl; }, get inside() { return inside && ui.mode === 'iso'; }, get hot() { return ui.mode === 'iso' && inside ? hot : null; }, get picks() { return picks; },
+    sync: () => fromPlan(), redraw() { marks = true; if (drag && (drag.mode === 'paint' || drag.mode === 'erase') || stamped !== stateKey()) dirty = true; if (hot && !doc.data[hot.L][hot.k]) { hot = null; say(); } render(); },
     arrow(dx, dy) { pan(dx * 60, dy * 60); draw(); }, zoom(f) { zoomAt(cv.clientWidth / 2, cv.clientHeight / 2, f); planS = views.plan.s; draw(); },
   };
 })();
