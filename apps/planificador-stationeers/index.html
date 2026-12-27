@@ -31,6 +31,7 @@ button.quiet{border-color:transparent;background:none}
 input,select{background:var(--sheet);border:1px solid var(--line);border-radius:6px;padding:4px 7px;min-width:0}
 header{border-bottom:1px solid var(--line);background:var(--panel);display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 12px}
 header .sp{flex:1}
+#bDrop{background:var(--hot-bg);border-color:var(--hot)}
 #docName{font-weight:600;width:160px}
 .kind:empty{display:none}
 .kind{color:var(--mute)}
@@ -117,6 +118,7 @@ summary{cursor:pointer}
   <input id="docName" aria-label="Nombre del plano" maxlength="80">
   <span id="docKind" class="kind"></span>
   <span class="seg" role="group" aria-label="Herramienta" id="tools"></span>
+  <button id="bDrop" title="Clic derecho o Esc" hidden></button>
   <button id="bUndo" title="Ctrl+Z">Deshacer</button>
   <button id="bRedo" title="Ctrl+Y">Rehacer</button>
   <span class="sp"></span>
@@ -209,9 +211,10 @@ summary{cursor:pointer}
     <div id="icoList"></div></details>
   <input type="file" id="fIco" accept="image/*" multiple hidden>
   <h2>Atajos</h2>
+  <p class="note"><b>Colocar:</b> elige una pieza y la llevas en el ratón; cada clic coloca una. Clic derecho o Esc la suelta. <b>Mover:</b> sin nada en el ratón, un clic selecciona y arrastrar mueve una máquina o lo que ya está seleccionado.</p>
   <p class="note"><b>Moverse:</b> flechas, arrastrar con el botón derecho, o dos dedos. <b>Zoom:</b> + y −, rueda del ratón, o pellizco. Las teclas actúan sobre la vista en la que está el ratón.</p>
-  <p class="note"><b>Vista 3D:</b> arrastra para girarla, con el botón derecho para moverla. Las teclas , y . la giran un cuarto de vuelta. Un clic coloca la pieza en la superficie que señalas; con «Techo» o Mayús, cuelga del techo. Con cables, tuberías y «Rectángulo», arrastrar traza; gira entonces con el botón central. Un clic en una máquina la selecciona.</p>
-  <p class="note">Mayús: usar la otra cara (techo o suelo). G: girar la máquina seleccionada, la que está bajo el ratón o la que vas a colocar. E: borrar. P: pintar una línea. Z: marcar una zona. H: ocultar o mostrar las zonas. [ y ]: ocultar las barras. Re Pág y Av Pág: cambiar de planta.</p>
+  <p class="note"><b>Vista 3D:</b> arrastra para girarla, con el botón derecho para moverla. Las teclas , y . la giran un cuarto de vuelta. Un clic coloca la pieza en la superficie que señalas; con «Techo» o Mayús, cuelga del techo. Con cables, tuberías y «Rectángulo», arrastrar traza; gira entonces con el botón central.</p>
+  <p class="note">Mayús: usar la otra cara (techo o suelo). G: girar la pieza que llevas, la máquina seleccionada o la que está bajo el ratón. E: borrar. P: pintar una línea. Z: marcar una zona. H: ocultar o mostrar las zonas. [ y ]: ocultar las barras. Re Pág y Av Pág: cambiar de planta.</p>
 </aside>
 
 <dialog id="dDocs"><h2>Tus planos</h2><div id="docs"></div>

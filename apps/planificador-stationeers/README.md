@@ -17,6 +17,15 @@ Los planos se guardan solos en el navegador. El menú «Plano» crea uno nuevo, 
 - Las vistas están enlazadas: al editar en una, la otra pasa por ese punto, con el mismo zoom.
 - Las máquinas ocupan su medida real en la rejilla de 0,5 m.
 
+## Colocar, seleccionar y mover
+
+No hay modos: depende de si llevas algo en la mano. Funciona igual en 3D, planta y corte.
+
+- Al elegir una pieza de la lista la llevas en el ratón y puedes colocarla tantas veces como quieras. G la gira.
+- La sueltas con un clic derecho sin arrastrar, con Esc, con «Soltar» o pulsándola otra vez en la lista. Arrastrar con el botón derecho sigue moviendo la vista.
+- Con la mano vacía, un clic selecciona una pieza o una línea entera. Para mover una máquina, arrástrala; para lo demás, selecciónalo y arrástralo.
+- Mientras la mueves valen las mismas reglas que al ponerla: se pega a suelo, paredes y techo, y G la gira. Esc la devuelve a su sitio, y todo el movimiento se deshace de una vez.
+
 ## Vista 3D
 
 - Arrastra para girarla, con el botón derecho para moverla, y con la rueda para el zoom. Las teclas , y . la giran un cuarto de vuelta.
@@ -26,7 +35,7 @@ Los planos se guardan solos en el navegador. El menú «Plano» crea uno nuevo, 
 - Un clic coloca la pieza en la superficie que señalas: suelo, pared, o lado o parte de arriba de un frame. Una pared se levanta en el borde más cercano. Antes del clic se ve dónde irá.
 - Con «Techo», o manteniendo Mayús, la pieza cuelga del techo de la planta activa, que se ve transparente. Un frame o una pared pasan a ser ese techo.
 - Con cables, tuberías y «Rectángulo», arrastrar traza; para girar usa entonces el botón central, los botones o las teclas. «Borrar» y «Pintar» actúan con un clic.
-- Un clic en una máquina la selecciona, salvo con un cable o una tubería en la mano. «Corte» recupera la vista de corte.
+- «Corte» recupera la vista de corte.
 
 ## Cables y tuberías
 
@@ -42,7 +51,7 @@ Las máquinas muestran sus conexiones: flechas grises (objetos), amarillas (gas)
 
 ## Secciones
 
-Con «Seleccionar» marca una zona, ajusta los límites y pulsa «Guardar sección». «Colocar» la inserta en cualquier plano. Al colocarla se copia: cambiar después la sección no cambia lo ya colocado.
+Sin nada en la mano, arrastra en la planta o el corte para marcar una zona, ajusta los límites y pulsa «Guardar sección». «Colocar» la inserta en cualquier plano. Al colocarla se copia: cambiar después la sección no cambia lo ya colocado.
 
 ## Archivos
 

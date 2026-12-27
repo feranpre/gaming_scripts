@@ -20,7 +20,8 @@ const mod = (o, k, v) => ({...o, [k]: v});
 
 /* ---------- Estado ---------- */
 let lib = [], doc = null, undo = [], redo = [];
-let tool = 'paint', piece = 'frame_steel', stage = 3, rot = 0, color = 6, level = 0;
+// tool: 'paint' o 'rect' = se lleva una pieza en el ratón; 'select' = no se lleva nada.
+let tool = 'select', piece = 'frame_steel', stage = 3, rot = 0, color = 6, level = 0;
 let cut = {dir: 'x', x: 0, y: 0};
 let depth = {plan: 'low', cut: 'low'}, sel = null, stamp = null, hover = null, drag = null;
 const TOOLS = [['paint', 'Colocar', 'B'], ['rect', 'Rectángulo', 'F'], ['erase', 'Borrar', 'E'], ['color', 'Pintar', 'P'], ['select', 'Seleccionar', 'S'], ['zone', 'Zona', 'Z'], ['cut', 'Mover corte', 'C']];
@@ -35,26 +36,27 @@ const store = {
 const ui = {l: 264, r: 272, hl: false, hr: false, split: .5, mode: 'iso', walls: 'cut', all: false, open: ['Frames', 'Paredes', 'Puertas'], ...store.get('sbp.ui')};
 let saveTimer = 0, toastTimer = 0;
 function flush() {
+  if (carry) { saveTimer = setTimeout(flush, 300); return; } // a medio mover: se guarda al soltar
   clearTimeout(saveTimer); saveTimer = 0;
   if (!store.set('sbp.lib', lib) || !store.set('sbp.active', doc.id))
     toast('El navegador no ha podido guardar. Exporta el plano a un archivo para no perderlo.');
 }
 function save() { doc.updated = Date.now(); clearTimeout(saveTimer); saveTimer = setTimeout(flush, 300); }
-addEventListener('pagehide', () => saveTimer && flush());
+addEventListener('pagehide', () => { cancelCarry(); if (saveTimer) flush(); });
 // Con dos pestañas abiertas, la última en guardar pisaría a la otra: se avisa.
 addEventListener('storage', e => e.key === 'sbp.lib' && toast('El planificador está abierto en otra pestaña. Usa solo una para no perder cambios.'));
 function toast(t) { $('toast').textContent = t; $('toast').hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').hidden = true, 4500); }
 
 /* ---------- Historial ---------- */
 let before = null;
-const begin = () => { before = JSON.stringify(doc.data); };
+const begin = () => { cancelCarry(); before = JSON.stringify(doc.data); };
 function commit(redraw = refresh) {
   if (before === null) return;
   if (before !== JSON.stringify(doc.data)) { undo.push(before); if (undo.length > 100) undo.shift(); redo = []; save(); }
   before = null; redraw();
 }
 const edit = fn => { begin(); fn(); commit(); };
-function travel(from, to) { if (!from.length || drag) return; to.push(JSON.stringify(doc.data)); doc.data = JSON.parse(from.pop()); save(); refresh(); }
+function travel(from, to) { if (carry) return letGo(); if (!from.length || drag) return; to.push(JSON.stringify(doc.data)); doc.data = JSON.parse(from.pop()); save(); refresh(); }
 
 /* ---------- Geometría de datos ---------- */
 const parse = k => { const p = k.split(','); return {x: +p[0], y: +p[1], z: +p[2], rest: p.slice(3)}; };
@@ -127,13 +129,15 @@ function turnDev(k) {
   delete doc.data.devs[k]; doc.data.devs[to] = next; return to;
 }
 const devCells = k => { const b = devBox(k, doc.data.devs[k]); return Object.fromEntries(AX.map(a => [a, [Math.floor(b[a][0] / 4), Math.floor((b[a][1] - 1) / 4)]])); };
-/* G: gira lo que se está colocando, la selección, la máquina bajo el cursor o la próxima pieza, en ese orden. */
+/* G: gira lo que se lleva en el ratón, la selección o la máquina bajo el cursor, en ese orden. */
 function turn() {
-  if (stamp) { stamp = rotate(stamp); return draw(); }
-  const under = V3.inside ? V3.hot?.L === 'devs' && V3.hot.k : hover && devAt(hover), ks = sel ? sel.dev ? [sel.dev] : Object.keys(doc.data.devs).filter(k => inBox('devs', k, sel)) : under ? [under] : [];
-  if (ks.length) return edit(() => { for (const k of ks) { const to = turnDev(k); if (sel?.dev) sel = {...devCells(to), by: sel.by, dev: to}; else if (!sel) rot = doc.data.devs[to].r; } });
-  if (sel) return toast('En la selección no hay máquinas que girar.');
-  if (PIECES[piece].dim) { rot = (rot + 1) % 4; if (V3.inside) V3.rehover(); else { hover = null; draw(); } }
+  const again = () => { if (V3.inside) V3.rehover(); else { if (hover) hover = target(hover.v, hover.mx, hover.my); draw(); } };
+  if (stamp) { stamp = {...rotate(stamp), grab: null, turned: true}; return again(); }
+  if (holding() && PIECES[piece].dim) { rot = (rot + 1) % 4; return again(); }
+  const under = V3.inside ? V3.hot?.L === 'devs' && V3.hot.k : hover && devAt(hover), one = sel?.one?.L === 'devs' && sel.one.ks[0];
+  const ks = one ? [one] : sel ? Object.keys(doc.data.devs).filter(k => inBox('devs', k, sel)) : under ? [under] : [];
+  if (ks.length) return edit(() => { for (const k of ks) { const to = turnDev(k); if (one) sel = selOf('devs', to, sel.by); } });
+  if (sel) toast('En la selección no hay máquinas que girar.');
 }
 /* Conexiones de una máquina colocada: casilla del borde (in), casilla de fuera (out), eje y sentido del lado. */
 const PORT = {o: ['objetos', '#8b9096'], g: ['gas', '#eab308'], l: ['líquido', '#2f7fe0'], p: ['corriente', '#d9480f'], d: ['datos', '#2f9e44'], x: ['corriente y datos', '#d9480f']};
@@ -196,7 +200,7 @@ function download(name, obj) {
   const a = el('a', {href: URL.createObjectURL(new Blob([JSON.stringify(obj, null, 1)], {type: 'application/json'})), download: name.replace(/[^\p{L}\p{N} _-]/gu, '').trim().replace(/ +/g, '_') + '.json'});
   a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
-const exportDocs = (name, docs) => download(name, {format: FORMAT, version: 1, items: docs.map(d => ({kind: d.kind, name: d.name, data: d.data}))});
+const exportDocs = (name, docs) => { cancelCarry(); download(name, {format: FORMAT, version: 1, items: docs.map(d => ({kind: d.kind, name: d.name, data: d.data}))}); };
 async function importFiles(files) {
   let bases = [], secs = 0, lost = 0, bad = 0;
   for (const f of files) try {
@@ -240,7 +244,8 @@ function target(v, mx, my, shift) {
   const edge = e[0] < .24, high = (depth[v.id] === 'high') !== !!shift;
   const axis = edge ? e[1] : a.W, hi = edge ? e[2] : high; // high: cara elegida para el centro
   const at = {[a.U]: U * 4, [a.V]: N * 4}, m = PIECES[piece].dim ? dimOf(made()) : {x: 1, y: 1, z: 1};
-  const dev = smallKey({[a.U]: Math.round(at[a.U] - m[a.U] / 2), [a.V]: Math.round(at[a.V] - m[a.V] / 2), [a.W]: a.w * 4 + (high ? 4 - m[a.W] : 0)});
+  const deep = !carry?.off || !!shift ? high ? 4 - m[a.W] : 0 : carry.off[a.W]; // al mover, conserva su sitio en el eje que no se ve
+  const dev = smallKey({[a.U]: Math.round(at[a.U] - m[a.U] / 2), [a.V]: Math.round(at[a.V] - m[a.V] / 2), [a.W]: a.w * 4 + deep});
   return {v, a, u, n, p, edge, axis, hi, high, cell: key(p), face: faceKey(p, axis, hi), dev, at, mx, my};
 }
 /* Máquina bajo el cursor; si hay varias, la más pequeña. */
@@ -330,15 +335,15 @@ function paint(t) {
   if (clashes(t.dev, made()).some(k => k !== t.dev || doc.data.devs[k].t !== piece)) return toast('Ahí ya hay una máquina. Bórrala antes o busca otro hueco.');
   put(L, t.dev);
 }
-/* Borra lo que se ve bajo el cursor, de lo más pequeño a lo más grande. */
-function erase(t) {
-  const d = doc.data;
-  const m = devAt(t); if (m) return delete d.devs[m];
-  const ln = lineAt(t); if (ln) return delete d.lines[ln];
-  if (t.edge && d.faces[t.face]) return delete d.faces[t.face];
-  if (d.cells[t.cell]) return delete d.cells[t.cell];
-  if (!t.edge) delete d.faces[t.face];
+/* Lo que se ve bajo el cursor, de lo más pequeño a lo más grande. */
+function itemAt(t) {
+  const d = doc.data, m = devAt(t); if (m) return {L: 'devs', k: m};
+  const ln = lineAt(t); if (ln) return {L: 'lines', k: ln};
+  if (t.edge && d.faces[t.face]) return {L: 'faces', k: t.face};
+  if (d.cells[t.cell]) return {L: 'cells', k: t.cell};
+  return !t.edge && d.faces[t.face] ? {L: 'faces', k: t.face} : null;
 }
+function erase(t) { const q = itemAt(t); if (q) delete doc.data[q.L][q.k]; }
 function rectKeys(a, b) {
   const L = LAYER_OF[PIECES[piece].layer], ax = a.a, out = [];
   if (L === 'devs') return clashes(b.dev, made()).length ? [] : [[L, b.dev]];
@@ -368,37 +373,95 @@ function boxFrom(a, b) {
 function removeBox(b) { for (const L of LAYERS) for (const k in doc.data[L]) if (inBox(L, k, b)) delete doc.data[L][k]; }
 /* La sección se coloca con el cursor en su esquina: en planta, arriba a la izquierda; en corte, abajo a la izquierda.
    Lo copiado o movido conserva además su posición en el eje que no se ve (la altura, al colocar en planta). */
-const stampAt = t => { const W = t.a.W, o = stamp.origin; return o ? mod(t.p, W, o.b[W] + t.a.w - o.w[W]) : t.p; };
-function placeStamp(t) {
-  let n = 0;
-  edit(() => { for (const [L, k, val] of placed(stamp, stampAt(t))) {
+const stampAt = t => {
+  const {W, U, V} = t.a, o = stamp.origin, g = stamp.grab, p = {...t.p}; if (g) for (const a of [U, V]) p[a] -= g[a];
+  return o ? mod(p, W, o.b[W] + t.a.w - o.w[W]) : p;
+};
+/* Escribe en el plano lo que se lleva; devuelve cuántas piezas ha sustituido. */
+function lay(t) {
+  let n = 0; const at = stampAt(t);
+  for (const [L, k, val] of placed(stamp, at)) {
     if (L === 'devs') for (const q of clashes(k, val)) { delete doc.data.devs[q]; n++; }
     if (doc.data[L][k]) n++; doc.data[L][k] = {...val};
   }
-  const at = stampAt(t), b = Object.fromEntries(AX.map(a => [a, [at[a]]]));
-  for (const z of stamp.data.zones) doc.data.zones.push({...shiftZone(z, b, 1), id: uid()}); });
-  if (n) toast(`Colocada. Ha sustituido ${n} ${n === 1 ? 'pieza que ya estaba' : 'piezas que ya estaban'}. Deshacer: Ctrl+Z.`);
-  if (stamp.once) stamp = null;
-  follow(t);
-  refresh();
+  const b = Object.fromEntries(AX.map(a => [a, [at[a]]]));
+  for (const z of stamp.data.zones) doc.data.zones.push({...shiftZone(z, b, 1), id: uid()});
+  return n;
 }
-function startStamp(name, data, once = false, box = null) {
+const swapped = n => n && toast(`Colocada. Ha sustituido ${n} ${n === 1 ? 'pieza que ya estaba' : 'piezas que ya estaban'}. Deshacer: Ctrl+Z.`);
+function placeStamp(t) { let n = 0; edit(() => { n = lay(t); }); swapped(n); follow(t); refresh(); }
+function makeStamp(name, data, box = null) {
   const b = extent(data);
-  if (!b) return toast('Esta sección está vacía.');
-  stamp = {name, data: {...extract(data, b), zones: data.zones.map(z => shiftZone(z, b))}, size: sizeOf(b), once,
-    origin: box && {b: Object.fromEntries(AX.map(a => [a, box[a][0] + b[a][0]])), w: {x: cut.x, y: cut.y, z: level}}}; sel = null;
-  toast(box ? `Haz clic para colocar ${name}. G gira, Esc termina.` : `Haz clic para colocar «${name}». Su suelo irá en la planta ${level}. G gira, Esc termina.`); refresh();
+  return {name, data: {...extract(data, b), zones: data.zones.map(z => shiftZone(z, b))}, size: sizeOf(b),
+    origin: box && {b: Object.fromEntries(AX.map(a => [a, box[a][0] + b[a][0]])), w: {x: cut.x, y: cut.y, z: level}}};
 }
-/* Un clic sobre una máquina la selecciona solo a ella; al arrastrar se selecciona todo lo de la zona. */
-const selData = () => extract(sel.dev ? {...empty(), devs: {[sel.dev]: doc.data.devs[sel.dev]}} : doc.data, sel);
-function removeSel() { if (sel.dev) { delete doc.data.devs[sel.dev]; sel = null; } else removeBox(sel); }
+function startStamp(name, data, box = null) {
+  cancelCarry(); if (!extent(data)) return toast('Esta sección está vacía.');
+  stamp = makeStamp(name, data, box); sel = null; tool = 'select'; renderPalette();
+  toast(box ? `Haz clic para colocar ${name}. G gira, clic derecho suelta.` : `Haz clic para colocar «${name}». Su suelo irá en la planta ${level}. G gira, clic derecho suelta.`); refresh();
+}
+
+/* ---------- Selección ----------
+   sel son los límites en casillas. Con sel.one = {L, ks} es una sola pieza (o una línea entera de cable o tubería);
+   sin él, todo lo que cabe en la zona. */
+function selOf(L, k, by) {
+  const ks = L === 'lines' ? [...network(k)] : [k], b = L === 'devs' ? devCells(k) : L === 'lines' ? extent({...empty(), lines: Object.fromEntries(ks.map(q => [q, 1]))}) : Object.fromEntries(AX.map(a => [a, [parse(k)[a], parse(k)[a]]]));
+  return {...b, by, one: {L, ks}};
+}
+const isSel = q => !!q && !!sel?.one && sel.one.L === q.L && sel.one.ks.includes(q.k);
+const oneData = () => ({...empty(), [sel.one.L]: Object.fromEntries(sel.one.ks.map(k => [k, doc.data[sel.one.L][k]]))});
+const selData = () => extract(sel.one ? oneData() : doc.data, sel);
+function removeSel() { if (sel.one) { for (const k of sel.one.ks) delete doc.data[sel.one.L][k]; sel = null; } else removeBox(sel); }
 function copySel(move) {
-  if (!sel) return;
-  const data = selData();
-  if (!extent(data)) return toast('La selección está vacía.');
-  // Las zonas que caben enteras en la selección se copian y se mueven con ella; al borrar piezas, se quedan.
-  const box = sel; if (move) edit(() => { if (!box.dev) doc.data.zones = doc.data.zones.filter(z => !AX.every(a => z[a][0] >= box[a][0] && z[a][1] <= box[a][1])); removeSel(); });
-  startStamp(move ? 'lo que mueves' : 'la copia', data, move, box);
+  if (!sel) return; if (move) { if (pickUp()) toast('Haz clic donde lo quieras. G gira, clic derecho cancela.'); return refresh(); }
+  if (sel.one && sel.one.L !== 'lines') { const it = doc.data[sel.one.L][sel.one.ks[0]]; setPiece(it.t); stage = it.s; rot = it.r ?? rot; sel = null; renderPalette(); return refresh(); }
+  const data = selData(); if (!extent(data)) return toast('La selección está vacía.');
+  startStamp('la copia', data, sel);
+}
+
+/* ---------- Mover ----------
+   Al coger algo sale del plano y se lleva en el ratón. Una pieza suelta se coloca con las mismas reglas que una nueva;
+   una zona o una línea, en bloque. Todo es un solo paso del historial, y cancelar lo deja donde estaba. */
+let carry = null;
+const holding = () => tool === 'paint' || tool === 'rect';
+function pickUp() {
+  if (!extent(selData())) { toast('La selección está vacía.'); return false; }
+  const s = sel, saved = {piece, rot, stage, tool: 'select', high: depth.plan};
+  begin();
+  if (s.one && s.one.L !== 'lines') {
+    const {L, ks: [k]} = s.one, it = doc.data[L][k], p = parse(k); let high = L !== 'devs' && p.z === level + 1 && (L === 'cells' || p.rest[0] === 'z'), off = null;
+    if (L === 'devs') { const b = devBox(k, it); off = {x: +p.rest[0], y: +p.rest[1], z: +p.rest[2]}; high = off.z > 0 && b.z[1] % 4 === 0; }
+    carry = {L, k, it, off, saved, sel: s, dx: 0, dy: 0}; delete doc.data[L][k];
+    piece = it.t; rot = it.r ?? 0; stage = it.s; depth.plan = high ? 'high' : 'low'; tool = 'paint';
+  } else {
+    // Las zonas que caben enteras en la selección se mueven con ella; al borrar piezas, se quedan.
+    const st = makeStamp('lo que mueves', selData(), s); removeSel(); if (!s.one) doc.data.zones = doc.data.zones.filter(z => !AX.every(a => z[a][0] >= s[a][0] && z[a][1] <= s[a][1]));
+    carry = {L: null, saved, sel: s, line: s.one?.L === 'lines', dx: 0, dy: 0}; stamp = st; tool = 'select';
+  }
+  sel = null; return true;
+}
+function putBack() { const c = carry; ({piece, rot, stage, tool} = c.saved); depth.plan = c.saved.high; carry = null; stamp = null; drag = null; return c; }
+function cancelCarry() { if (!carry) return; doc.data = JSON.parse(before); before = null; sel = putBack().sel; }
+/* Suelta lo que se lleva. keep: si no cabe, se sigue llevando (al mover con dos clics). */
+function dropCarry(t, keep) {
+  const c = carry, by = t.v.id, same = () => { cancelCarry(); refresh(); }; // en su sitio: no cuenta como cambio
+  if (c.L) {
+    const k = c.L === 'cells' ? t.cell : c.L === 'faces' ? t.face : t.dev, it = {...c.it}; if (c.L === 'devs') it.r = rot;
+    if (k === c.k && it.r === c.it.r) return same();
+    if (c.L === 'devs' && clashes(k, it).length) { toast('Ahí ya hay una máquina.' + (keep ? '' : ' Se queda donde estaba.')); if (!keep) { cancelCarry(); refresh(); } return; }
+    if (doc.data[c.L][k]) swapped(1);
+    doc.data[c.L][k] = it; putBack(); sel = selOf(c.L, k, by);
+  } else {
+    const at = stampAt(t), size = stamp.size, first = [...placed(stamp, at)][0]; if (!stamp.turned && AX.every(a => at[a] === stamp.origin.b[a])) return same(); swapped(lay(t)); putBack();
+    sel = c.line ? selOf('lines', first[1], by) : {...Object.fromEntries(AX.map((a, i) => [a, [at[a], at[a] + size[i] - 1]])), by};
+  }
+  if (t.solid) V3.raise(t); else follow(t);
+  commit();
+}
+/* Clic derecho, Esc o «Soltar»: deja lo que se lleva en el ratón; si no se lleva nada, quita la selección. */
+function letGo() {
+  if (carry) cancelCarry(); else if (stamp) stamp = null; else if (tool !== 'select') tool = 'select'; else sel = null;
+  renderPalette(); refresh(); if (V3.inside) V3.rehover();
 }
 
 /* ---------- Entrada ---------- */
@@ -420,7 +483,7 @@ function follow(t) {
   if (t.v.id === 'plan') { cut.x = t.p.x; cut.y = t.p.y; } else { level = t.p.z; cut[t.a.U] = t.p[t.a.U]; }
 }
 /* Un trazo con un dedo se cancela si aparece un segundo dedo: era un gesto de zoom. */
-function cancelDrag() { if (!drag) return; if (before !== null) { doc.data = JSON.parse(before); before = null; } drag = null; }
+function cancelDrag() { if (!drag) return; if (drag.mode === 'carry') return cancelCarry(); if (before !== null) { doc.data = JSON.parse(before); before = null; } drag = null; }
 /* Aplica el rectángulo o la línea que se acaba de arrastrar, en la planta, en el corte o en 3D. */
 function applyDrag() {
   if (drag.mode === 'rect') for (const [L, k] of rectKeys(drag.from, drag.to)) put(L, k);
@@ -433,6 +496,12 @@ function applyDrag() {
   }
 }
 function paintLine(k) { edit(() => { for (const q of network(k)) color === null ? delete doc.data.lines[q].p : doc.data.lines[q].p = color; }); }
+/* Lo que se mueve no salta al cogerlo: se apunta con su centro, no con el punto por donde se cogió. */
+const aimed = (v, x, y, shift) => target(v, x + (carry?.dx ?? 0), y + (carry?.dy ?? 0), shift);
+function middle(v, {L, k, it}) {
+  const a = axes(v), p = parse(k), b = L === 'devs' ? devBox(k, it) : null, at = x => b ? (b[x][0] + b[x][1]) / 8 : p[x] + (L === 'faces' && p.rest[0] === x ? 0 : .5);
+  return [px(v, at(a.U)), py(v, a, at(a.V))];
+}
 for (const v of Object.values(views)) {
   const c = v.cv;
   c.addEventListener('contextmenu', e => e.preventDefault());
@@ -453,15 +522,19 @@ for (const v of Object.values(views)) {
     const [x, y] = local(v, e); c.setPointerCapture(e.pointerId); document.activeElement?.blur(); // que las teclas actúen sobre el plano
     if (e.pointerType === 'touch') { touches.set(e.pointerId, [x, y]); if (touches.size === 2) { cancelDrag(); pinch = null; return refresh(); } if (touches.size > 2) return; }
     if (drag) return;
-    const t = target(v, x, y, e.shiftKey); hover = t;
+    const t = aimed(v, x, y, e.shiftKey); hover = t;
     if (e.button === 1 || e.button === 2 || space) { e.preventDefault(); drag = {v, mode: 'pan', x, y, x0: x, y0: y, right: e.button === 2}; c.style.cursor = 'grabbing'; return; }
     if (e.button) return;
+    if (carry) return dropCarry(t, true);
     if (stamp) return placeStamp(t);
     if (tool === 'cut') { if (v.id === 'plan') { drag = {v, mode: 'cut'}; cut.x = t.p.x; cut.y = t.p.y; } else setLevel(t.p.z); return refresh(); }
     if (tool === 'color') { const k = lineAt(t); if (!k) return toast('Pulsa sobre un cable o una tubería para pintar toda su línea.'); return paintLine(k); }
     if (PIECES[piece].layer === 'line' && (tool === 'paint' || tool === 'rect')) { const n = lineNode(t); begin(); drag = {v, mode: 'line', a: t.a, from: n, to: n, high: t.high}; return draw(); }
     drag = {v, mode: tool, x, y, from: t, to: t};
-    if (tool === 'select') { drag.keepW = sel && drag.v.id !== sel.by ? sel[t.a.W] : null; sel = {...boxFrom(t, t), by: v.id}; }
+    if (tool === 'select') { // sobre una máquina o sobre lo seleccionado, arrastrar mueve; en otro sitio, marca una zona
+      const q = itemAt(t), mine = sel && (sel.one ? isSel(q) : AX.every(a => t.p[a] >= sel[a][0] && t.p[a] <= sel[a][1]));
+      Object.assign(drag, {item: q, mine, grab: mine || q?.L === 'devs', keepW: sel && !sel.one && v.id !== sel.by ? sel[t.a.W] : null});
+    }
     else { begin(); if (tool === 'paint') paint(t); if (tool === 'erase') erase(t); }
     draw();
   });
@@ -476,8 +549,17 @@ for (const v of Object.values(views)) {
       }
     }
     if (drag && drag.v !== v) return;
-    const t = hover = target(v, x, y, e.shiftKey);
-    if (drag?.mode === 'pan') { v.ox += x - drag.x; v.oy += y - drag.y; drag.x = x; drag.y = y; sync(v); }
+    if (drag?.mode === 'select') {
+      if (!drag.moved && Math.hypot(x - drag.x, y - drag.y) < 4) return; drag.moved = true;
+      if (drag.grab) {
+        if (!drag.mine) sel = selOf(drag.item.L, drag.item.k, v.id);
+        const from = drag.from, x0 = drag.x, y0 = drag.y; if (!pickUp()) { drag = null; return refresh(); } drag = {v, mode: 'carry'};
+        if (carry.L) { const [cx, cy] = middle(v, carry); carry.dx = cx - x0; carry.dy = cy - y0; } else stamp.grab = Object.fromEntries(AX.map(a => [a, from.p[a] - stamp.origin.b[a]]));
+        renderSel();
+      }
+    }
+    const t = hover = aimed(v, x, y, e.shiftKey);
+    if (drag?.mode === 'pan') { if (Math.hypot(x - drag.x0, y - drag.y0) >= 4) drag.moved = true; v.ox += x - drag.x; v.oy += y - drag.y; drag.x = x; drag.y = y; sync(v); }
     else if (drag?.mode === 'cut') { cut.x = t.p.x; cut.y = t.p.y; renderBars(); }
     else if (drag?.mode === 'select') sel = {...boxFrom(drag.from, t), by: v.id};
     else if (drag?.mode === 'line') {
@@ -486,7 +568,7 @@ for (const v of Object.values(views)) {
       if (!du && !dn) drag.first = null; else drag.first ??= dn > du ? a.V : a.U;
     }
     else if (drag?.mode === 'rect' || drag?.mode === 'zone') drag.to = t;
-    else if (drag) { // Se recorren los puntos intermedios para no dejar huecos al mover rápido.
+    else if (drag && (drag.mode === 'paint' || drag.mode === 'erase')) { // Se recorren los puntos intermedios para no dejar huecos al mover rápido.
       const n = Math.max(1, Math.ceil(Math.hypot(x - drag.x, y - drag.y) / (v.s / 5)));
       for (let i = 1; i <= n; i++) { const q = target(v, drag.x + (x - drag.x) * i / n, drag.y + (y - drag.y) * i / n, e.shiftKey); drag.mode === 'erase' ? erase(q) : paint(q); }
       drag.x = x; drag.y = y;
@@ -497,10 +579,14 @@ for (const v of Object.values(views)) {
     touches.delete(e.pointerId); if (touches.size < 2) pinch = null;
     if (!drag || drag.v !== v) return;
     c.style.cursor = '';
-    if (drag.right && stamp && Math.hypot(drag.x - drag.x0, drag.y - drag.y0) < 4) stamp = null; // clic derecho sin arrastrar
+    if (drag.right && !drag.moved) { drag = null; return letGo(); } // clic derecho sin arrastrar
     if (e.type === 'pointercancel') { cancelDrag(); return refresh(); }
     applyDrag();
-    if (drag.mode === 'select' && Math.hypot(...local(v, e).map((n, i) => n - [drag.x, drag.y][i])) < 4) { const k = devAt(drag.from); if (k) sel = {...devCells(k), by: v.id, dev: k}; }
+    if (drag.mode === 'carry') {
+      const [x, y] = local(v, e); if (x < 0 || y < 0 || x > c.clientWidth || y > c.clientHeight) { cancelCarry(); return refresh(); }
+      return dropCarry(aimed(v, x, y, e.shiftKey));
+    }
+    if (drag.mode === 'select' && !drag.moved) sel = drag.item ? selOf(drag.item.L, drag.item.k, v.id) : null;
     if (hover && ['paint', 'erase', 'rect', 'line'].includes(drag.mode)) follow(hover);
     let made = null;
     if (drag.mode === 'zone') {
@@ -532,13 +618,13 @@ addEventListener('keydown', e => {
   if (arrow) { e.preventDefault(); const n = Math.max(40, v.s); v.ox += arrow[0] * n; v.oy += arrow[1] * n; sync(v); return draw(); }
   if ('+=-_'.includes(k)) { e.preventDefault(); zoom(v, v.cv.clientWidth / 2, v.cv.clientHeight / 2, '+='.includes(k) ? 1.2 : 1 / 1.2); sync(v); return draw(); }
   if (e.code === 'Space' && !e.target.closest('button')) { e.preventDefault(); space = true; }
-  else if (k === 'escape') { if (stamp?.once) toast('Movimiento cancelado. Con Ctrl+Z recuperas las piezas.'); stamp ? stamp = null : sel = null; refresh(); }
+  else if (k === 'escape') letGo();
   else if (k === 'g') turn();
   else if (k === 'h') { $('seeZ').checked = !$('seeZ').checked; draw(); }
   else if (k === '[') toggleSide('l'); else if (k === ']') toggleSide('r');
   else if ((k === 'delete' || k === 'backspace') && sel) edit(removeSel);
   else if (k === 'pageup' || k === 'pagedown') { e.preventDefault(); setLevel(level + (k === 'pageup' ? 1 : -1)); }
-  else { const t = tools().find(t => t[2].toLowerCase() === k); if (t) setTool(t[0]); }
+  else { const t = tools().find(t => t[2].toLowerCase() === k); if (k === 'b') setTool('paint'); else if (k === 's') setTool('select'); else if (t && (t[0] !== 'rect' || holding())) setTool(tool === t[0] ? t[0] === 'rect' ? 'paint' : 'select' : t[0]); }
 });
 addEventListener('keyup', e => { if (e.code === 'Space') space = false; });
 addEventListener('blur', () => space = false);
@@ -552,10 +638,10 @@ function draw() { if (queued) return; queued = true; requestAnimationFrame(() =>
 const renderPlan = () => render(views.plan);
 /* Lo que se vería al pulsar ahora, para enseñarlo también en 3D. */
 function preview() {
-  if (!hover || drag && drag.mode !== 'rect' && drag.mode !== 'line') return [];
+  if (!hover || drag && !['rect', 'line', 'carry'].includes(drag.mode)) return [];
   if (stamp) return [...placed(stamp, stampAt(hover))];
   if (drag?.mode === 'line') return dragRoute().map(k => ['lines', k, made()]);
-  if (drag) return rectKeys(drag.from, drag.to).map(([L, k]) => [L, k, made()]);
+  if (drag?.mode === 'rect') return rectKeys(drag.from, drag.to).map(([L, k]) => [L, k, made()]);
   const L = LAYER_OF[PIECES[piece].layer]; if (tool !== 'paint' && tool !== 'rect' || L === 'lines') return [];
   return [[L, L === 'cells' ? hover.cell : L === 'faces' ? hover.face : hover.dev, made()]];
 }
@@ -787,7 +873,7 @@ function render(v) {
   else if (mine && PIECES[piece].layer === 'line' && (tool === 'paint' || tool === 'rect')) {
     const n = lineNode(mine), [x, y] = n.port ? portXY(v, a, n.port) : lineXY(v, a, n, PIECES[piece].k); g.beginPath(); g.arc(x, y, n.hit ? 7 : 4, 0, 7); g.fillStyle = PIECES[piece].c; g.fill(); if (n.hit) { g.strokeStyle = C.ink; g.lineWidth = 2; g.stroke(); }
   } else if (drag?.mode === 'rect' && drag.v === v) for (const [L, k] of rectKeys(drag.from, drag.to)) ghost(L, k, preview);
-  else if (mine && !drag && (tool === 'paint' || tool === 'rect')) { const L = LAYER_OF[PIECES[piece].layer]; ghost(L, L === 'cells' ? mine.cell : L === 'faces' ? mine.face : mine.dev, preview); }
+  else if (mine && (!drag || drag.mode === 'carry') && (tool === 'paint' || tool === 'rect')) { const L = LAYER_OF[PIECES[piece].layer]; ghost(L, L === 'cells' ? mine.cell : L === 'faces' ? mine.face : mine.dev, preview); }
   else if (mine && tool === 'erase') { g.strokeStyle = '#d3202c'; g.lineWidth = 2; g.strokeRect(...box(mine.u, mine.n, 2)); }
 
   const pointed3 = v.id === 'plan' && V3.hot; // lo señalado en la vista 3D
@@ -798,9 +884,11 @@ function render(v) {
       g.strokeStyle = C.hot; g.lineWidth = 2.5; g.strokeRect(X(x0) - 3, Y(y0) - 3, w * s + 6, h * s + 6);
     }
   }
-  if (sel?.dev) {
-    const it = d.devs[sel.dev], b = it && devBox(sel.dev, it);
-    if (b && inSlice(b, a)) { const y = Math.min(Y(b[a.V][0] / 4), Y(b[a.V][1] / 4)); g.strokeStyle = C.hot; g.lineWidth = 3; g.strokeRect(X(b[a.U][0] / 4) - 3, y - 3, (b[a.U][1] - b[a.U][0]) * s / 4 + 6, (b[a.V][1] - b[a.V][0]) * s / 4 + 6); }
+  if (sel?.one?.L === 'lines') {
+    g.strokeStyle = C.hot; g.lineWidth = 3; for (const k of sel.one.ks) if (d.lines[k] && lineSeen(k, a)) { const [p, q] = lineEnds(k).map(q => lineXY(v, a, q, k.slice(-1))); g.globalAlpha = .5; g.lineWidth = 12; line(...p, ...q); g.globalAlpha = 1; }
+  } else if (sel?.one) {
+    const {L, ks: [k]} = sel.one, it = d[L][k], p = parse(k), b = it && (L === 'devs' ? devBox(k, it) : Object.fromEntries(AX.map(x => [x, [p[x] * 4, p[x] * 4 + (L === 'faces' && p.rest[0] === x ? 0 : 4)]])));
+    if (b && (L === 'devs' ? inSlice(b, a) : p[a.W] === a.w || L === 'faces' && p.rest[0] === a.W && p[a.W] === a.w + 1)) { const y = Math.min(Y(b[a.V][0] / 4), Y(b[a.V][1] / 4)); g.strokeStyle = C.hot; g.lineWidth = 3; g.strokeRect(X(b[a.U][0] / 4) - 5, y - 5, (b[a.U][1] - b[a.U][0]) * s / 4 + 10, (b[a.V][1] - b[a.V][0]) * s / 4 + 10); }
   } else if (sel) {
     const [p, q] = sel[a.U], [m, n] = sel[a.V], on = a.w >= sel[a.W][0] && a.w <= sel[a.W][1];
     g.strokeStyle = C.hot; g.fillStyle = C.hot + '18'; g.lineWidth = 2; g.setLineDash(on ? [] : [4, 5]);
@@ -868,12 +956,12 @@ function icon(name, color) {
 /* ---------- Paneles ---------- */
 const pressed = (b, on) => (b.setAttribute('aria-pressed', on), b);
 const btn = (text, fn, props) => { const b = el('button', {textContent: text, ...props}); b.onclick = fn; return b; };
-function setTool(t) { tool = t; stamp = null; refresh(); }
+function setTool(t) { cancelCarry(); tool = t; stamp = null; renderPalette(); refresh(); }
 /* La línea de corte solo existe con la vista de corte. */
-const tools = () => TOOLS.filter(t => t[0] !== 'cut' || ui.mode === 'cut');
-function setMode(m) { ui.mode = m; if (m === 'iso' && tool === 'cut') tool = 'paint'; store.set('sbp.ui', ui); renderBars(); center(); refresh(); }
+const tools = () => TOOLS.filter(t => !['paint', 'select'].includes(t[0]) && (t[0] !== 'cut' || ui.mode === 'cut'));
+function setMode(m) { cancelCarry(); ui.mode = m; if (m === 'iso' && tool === 'cut') tool = 'select'; store.set('sbp.ui', ui); renderBars(); center(); refresh(); }
 function setLevel(n) { level = Math.max(-99, Math.min(99, n)); V3.lift(); refresh(); }
-function setPiece(id) { piece = id; stage = PIECES[id].st.length; stamp = null; if (tool !== 'rect' || PIECES[id].layer === 'dev' || PIECES[id].layer === 'line' || PIECES[id].k === 'door') tool = 'paint'; renderPalette(); refresh(); }
+function setPiece(id) { cancelCarry(); sel = null; piece = id; stage = PIECES[id].st.length; stamp = null; if (tool !== 'rect' || PIECES[id].layer === 'dev' || PIECES[id].layer === 'line' || PIECES[id].k === 'door') tool = 'paint'; renderPalette(); refresh(); }
 function renderPalette() {
   const box = $('palette'), P = PIECES[piece], st = $('stage'), q = $('find').value.trim().toLowerCase(), groups = new Map(); box.replaceChildren();
   for (const [id, p] of Object.entries(PIECES)) {
@@ -883,7 +971,7 @@ function renderPalette() {
       d.ontoggle = () => { if (q || !d.isConnected) return; ui.open = ui.open.filter(n => n !== p.g).concat(d.open ? p.g : []); store.set('sbp.ui', ui); };
       groups.set(p.g, d); box.append(d);
     }
-    const b = pressed(btn('', () => setPiece(id), {className: 'piece', id: 'p-' + id}), id === piece); b.append(icon(p.ico ?? ITEMS[p.it].ico, p.c), p.n);
+    const b = pressed(btn('', () => id === piece && holding() && !stamp ? letGo() : setPiece(id), {className: 'piece', id: 'p-' + id}), id === piece && holding() && !stamp); b.append(icon(p.ico ?? ITEMS[p.it].ico, p.c), p.n);
     if (p.dim) b.title = `${p.dim.map(n => fmt(n / 2)).join(' × ')} m (ancho × fondo × alto)${p.aprox ? ', medida aproximada' : ''}. G gira.`;
     groups.get(p.g).append(b);
   }
@@ -909,6 +997,7 @@ function removeDoc(d) {
 }
 const addDoc = d => (lib.push(d), d);
 function open(d) {
+  cancelCarry(); tool = 'select'; renderPalette();
   doc = d; undo = []; redo = []; sel = null; stamp = null; before = null;
   const b = extent(d.data); if (b) { level = Math.max(b.z[0], Math.min(b.z[1], b.z[0] + 1)); cut.x = b.x[0] + b.x[1] >> 1; cut.y = b.y[0] + b.y[1] >> 1; } else { level = 0; cut.x = cut.y = 0; }
   center(); save(); refresh(); renderSections();
@@ -957,10 +1046,12 @@ function renderMats() {
   box.append(el('p', {className: 'note', textContent: 'Costes de la wiki. En paredes y ventanas se cuenta el acabado de un solo lado, y en las máquinas solo el kit. En cables y tuberías se cuenta una unidad por casilla de 0,5 m.'}));
 }
 function renderSel() {
-  if (sel?.dev && !doc.data.devs[sel.dev]) sel = null; // borrada o deshecha
+  if (sel?.one && !sel.one.ks.every(k => doc.data[sel.one.L][k])) sel = null; // borrada o deshecha
   $('selBox').hidden = !sel; if (!sel) return;
-  $('selWhat').textContent = sel.dev ? `${PIECES[doc.data.devs[sel.dev].t].n}. G la gira.` : 'Todo lo que hay en la zona.'; $('bTurn').hidden = !sel.dev && !Object.keys(doc.data.devs).some(k => inBox('devs', k, sel));
-  $('lims').replaceChildren(...limits(sel, (a, i, q) => { sel[a][i] = q; delete sel.dev; refresh(); }));
+  const one = sel.one, dev = one?.L === 'devs';
+  $('selWhat').textContent = !one ? 'Todo lo que hay en la zona. Arrástrala para moverla.' : one.L === 'lines' ? 'Toda la línea conectada. Arrástrala para moverla.' : `${PIECES[doc.data[one.L][one.ks[0]].t].n}. Arrástrala para moverla.${dev ? ' G la gira.' : ''}`;
+  $('bTurn').hidden = one ? !dev : !Object.keys(doc.data.devs).some(k => inBox('devs', k, sel)); for (const id of ['lims', 'bZone']) $(id).hidden = !!one;
+  $('lims').replaceChildren(...limits(sel, (a, i, q) => { sel[a][i] = q; refresh(); }));
 }
 /* ---------- Zonas ---------- */
 const nextColor = () => { const n = ZONE_C.map((_, i) => doc.data.zones.filter(z => z.c === i).length); return n.indexOf(Math.min(...n)); };
@@ -1008,7 +1099,8 @@ function renderZones() {
 }
 function renderBars() {
   $('lv').textContent = level; $('ct').textContent = cut.dir === 'x' ? 'y ' + cut.y : 'x ' + cut.x;
-  $('tools').replaceChildren(...tools().map(([id, n, k]) => pressed(btn(n, () => setTool(id), {title: k}), !stamp && tool === id)));
+  $('tools').replaceChildren(...tools().map(([id, n, k]) => pressed(btn(n, () => setTool(tool === id ? id === 'rect' ? 'paint' : 'select' : id), {title: id === 'rect' ? 'F. Con una pieza en el ratón, arrastra para colocar varias' : k, disabled: id === 'rect' && (!holding() || !!carry)}), !stamp && tool === id)));
+  const held = stamp ? stamp.name : holding() ? PIECES[piece].n : ''; $('bDrop').hidden = !held; $('bDrop').textContent = carry ? 'Cancelar el movimiento' : `Soltar ${held}`;
   $('colors').hidden = tool !== 'color' || !!stamp;
   $('colors').replaceChildren(el('span', {textContent: 'Color de la línea:'}), ...[...PAINTS.keys(), null].map(i => pressed(btn(i === null ? 'Sin pintar' : '', () => { color = i; refresh(); }, i === null ? {} : {className: 'sw', title: PAINTS[i][0], ariaLabel: PAINTS[i][0], style: `--c:${PAINTS[i][1]}`}), color === i)));
   document.querySelectorAll('[data-in]').forEach(e => { e.hidden = e.dataset.in !== ui.mode; });
@@ -1038,7 +1130,7 @@ $('docName').onchange = () => { doc.name = $('docName').value.trim() || 'Sin nom
 $('bExport').onclick = () => exportDocs(doc.name, [doc]); $('bBackup').onclick = () => exportDocs('stationeers_todo', lib);
 $('bImport').onclick = () => $('fImport').click();
 $('fImport').onchange = async e => { await importFiles([...e.target.files]); e.target.value = ''; };
-$('bTurn').onclick = turn; $('bCopy').onclick = () => copySel(false); $('bCutSel').onclick = () => copySel(true); $('bDelSel').onclick = () => edit(removeSel); $('bUnsel').onclick = () => { sel = null; refresh(); };
+$('bTurn').onclick = turn; $('bCopy').onclick = () => copySel(false); $('bCutSel').onclick = () => copySel(true); $('bDelSel').onclick = () => edit(removeSel); $('bUnsel').onclick = () => { sel = null; refresh(); }; $('bDrop').onclick = letGo;
 $('bZone').onclick = () => { let id; edit(() => { id = addZone(sel); }); nameZone(id); };
 $('bSaveSec').onclick = () => {
   const data = selData(); if (!extent(data)) return toast('La selección está vacía.');
